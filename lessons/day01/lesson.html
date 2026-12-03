@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 1: Cargo and the shape of a Rust project</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #1d1d1f; --muted: #5f6368; --rule: #dedbd2;
+    --code-bg: #f0eee8; --accent: #b4440f; --note-bg: #fff4e0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a; --fg: #e9e7e2; --muted: #a3a29d; --rule: #34363a;
+      --code-bg: #232528; --accent: #ff9a62; --note-bg: #2c2618;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 22px/1.6 -apple-system, "Helvetica Neue", sans-serif;
+  }
+  main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.5rem 6rem; }
+  h1 { font-size: 2.2rem; line-height: 1.2; margin: 0 0 .5rem; }
+  h2 { font-size: 1.5rem; margin: 0; }
+  .sub { color: var(--muted); margin-top: 0; }
+  section { border-top: 1px solid var(--rule); padding-top: 2rem; margin-top: 2.5rem; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  button.listen {
+    font: inherit; font-size: 1rem; padding: .35rem .9rem; border-radius: 2rem;
+    border: 1px solid var(--rule); background: transparent; color: var(--fg); cursor: pointer;
+    white-space: nowrap;
+  }
+  button.listen:hover { border-color: var(--accent); color: var(--accent); }
+  code, pre { font-family: "SF Mono", Menlo, monospace; font-size: .86em; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  pre {
+    background: var(--code-bg); padding: 1rem 1.2rem; border-radius: 8px;
+    overflow-x: auto; line-height: 1.5;
+  }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  table { border-collapse: collapse; width: 100%; font-size: .92em; }
+  th, td { text-align: left; padding: .55rem .6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .note { background: var(--note-bg); border-left: 4px solid var(--accent); padding: .8rem 1.1rem; border-radius: 0 8px 8px 0; }
+  .blank { color: var(--accent); font-weight: 700; }
+  li { margin: .4rem 0; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Day 1: Cargo and the shape of a Rust project</h1>
+<p class="sub">About 30 minutes. Each section has a Listen button if you'd rather hear the prose than read it.</p>
+
+<section>
+  <div class="head"><h2>Where we're going</h2><button class="listen">Listen</button></div>
+  <p>By the end of today you'll have a program called <code>kv</code> that you can run like this:</p>
+<pre><code>$ cargo run -- set name matt
+kv v0.1.0
+command: set
+args: ["name", "matt"]</code></pre>
+  <p>It doesn't store anything yet. Today is about the machinery around the code: how a project is laid out, where the entry point is, how dependencies arrive, and where the compiled program ends up.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The map from Python</h2><button class="listen">Listen</button></div>
+  <p>Almost everything you know has a counterpart. The big difference is that in Rust one tool, Cargo, does all of it.</p>
+  <table>
+    <tr><th>Python</th><th>Rust</th></tr>
+    <tr><td>pip, uv, venv, build, pytest</td><td><code>cargo</code> (all of them)</td></tr>
+    <tr><td><code>pyproject.toml</code></td><td><code>Cargo.toml</code></td></tr>
+    <tr><td><code>uv.lock</code></td><td><code>Cargo.lock</code></td></tr>
+    <tr><td>PyPI</td><td>crates.io</td></tr>
+    <tr><td>a package you install</td><td>a crate</td></tr>
+    <tr><td>a virtualenv per project</td><td>nothing to activate. Each project builds its own dependencies into <code>target/</code></td></tr>
+    <tr><td><code>if __name__ == "__main__":</code></td><td><code>fn main()</code> in <code>src/main.rs</code></td></tr>
+  </table>
+  <p>That last row matters most. In Python, any file can be an entry point. In Rust, the entry point is fixed by location: Cargo looks for <code>src/main.rs</code>, and that file must have a function called <code>main</code>. The folder layout is part of the language's conventions, not a matter of taste.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Step 1: create the project</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder, run:</p>
+<pre><code>cargo new kv
+cd kv
+cargo run</code></pre>
+  <p>You should see <code>Hello, world!</code>. Now look at what Cargo made:</p>
+  <ul>
+    <li><code>Cargo.toml</code> is the manifest: name, version, edition, and an empty dependencies table.</li>
+    <li><code>src/main.rs</code> is the entry point.</li>
+    <li><code>target/</code> appeared when you ran it. The compiled program is at <code>target/debug/kv</code>. It's a real standalone executable, and you can run it directly without Cargo.</li>
+    <li><code>Cargo.lock</code> also appeared. It pins exact dependency versions.</li>
+  </ul>
+  <p><code>cargo run</code> is two steps in one: compile, then execute. <code>cargo build</code> does only the first. <code>cargo check</code> does a faster type-check with no executable, and it's what you'll use most while editing.</p>
+  <div class="note">Because <code>main.rs</code> exists, Cargo calls this a binary crate: something you run. A library crate has <code>src/lib.rs</code> instead and is something other code imports. A package can have both. We'll split <code>kv</code> that way on day 5.</div>
+</section>
+
+<section>
+  <div class="head"><h2>Step 2: drop in the starter</h2><button class="listen">Listen</button></div>
+  <p>Back in the <code>rust-tutorials</code> folder, copy today's starter over the generated file:</p>
+<pre><code>cd ..
+cp lessons/day01/starter/main.rs kv/src/main.rs
+cd kv
+cargo run</code></pre>
+  <p>It won't compile. That's the exercise. There are five blanks, and the compiler finds the first two for you. Read its messages closely: Rust's errors are unusually good, and they often contain the fix.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Syntax you'll need</h2><button class="listen">Listen</button></div>
+  <p>None of these examples is the answer to a blank, but each blank uses one of them.</p>
+<pre><code>// Variables are immutable unless you say `mut`.
+let name = "ada";
+let mut count = 0;
+count += 1;
+
+// Types go after a colon. Usually they're inferred.
+let big: u64 = 5_000_000_000;
+
+// Bring a module into scope, like Python's `from std import fs`.
+use std::fs;
+
+// Iterators are lazy. Adapters chain, and `collect` builds the result.
+let evens: Vec&lt;i32&gt; = (1..10).filter(|n| n % 2 == 0).collect();
+let tail: Vec&lt;i32&gt; = (1..10).skip(7).collect();   // [8, 9]
+
+// `if` has no parentheses, and braces are required.
+if evens.len() &gt; 3 {
+    println!("that's a lot of evens");
+    return;
+}
+
+// {} prints for humans, {:?} prints for debugging (like repr()).
+println!("name is {}", name);
+println!("evens are {:?}", evens);   // evens are [2, 4, 6, 8]</code></pre>
+  <p>Two things to notice. Statements end in semicolons. And names with a bang, like <code>println!</code>, are macros, which are expanded at compile time. That's how <code>println!</code> can check that your format string matches your arguments before the program ever runs.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The five blanks</h2><button class="listen">Listen</button></div>
+
+  <p><span class="blank">Blank 1: a missing crate.</span> The first error says the import of <code>colored</code> can't be resolved. Rust's standard library is deliberately small, so things like terminal colors live on crates.io. Add it:</p>
+<pre><code>cargo add colored</code></pre>
+  <p>Then open <code>Cargo.toml</code> and <code>Cargo.lock</code> and see what changed. There was no virtualenv to activate and nothing was installed globally into this project. The source was downloaded to a shared cache in your home folder, and it gets compiled into this project's <code>target/</code>.</p>
+
+  <p><span class="blank">Blank 2: a missing import.</span> The next error is about <code>env</code>. The code calls <code>env::args()</code>, but nothing brings the <code>env</code> module into scope. It lives in the standard library, which is the crate named <code>std</code>. Add the <code>use</code> line. Notice that <code>env!</code> with a bang on the line above was fine all along: macros and modules are different things that happen to share a name here.</p>
+
+  <p><span class="blank">Blank 3: a logic bug.</span> It compiles now. Run <code>cargo run -- set name matt</code>. The two dashes mean "everything after this goes to my program, not to Cargo". The output is wrong: the command is a file path. As in Python's <code>sys.argv</code>, the first argument is the program itself. Fix the <code>args</code> line with one iterator adapter.</p>
+
+  <p><span class="blank">Blank 4: a crash.</span> Run plain <code>cargo run</code> with no arguments. The program panics with an index out of bounds. A panic is Rust's version of an unhandled exception: it's safe, but the program dies. Add the check described in the starter's comment so it prints the usage line and returns instead.</p>
+
+  <p><span class="blank">Blank 5: debug printing.</span> Print <code>rest</code> so the last line of output matches the example at the top of this page.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Check your work</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder:</p>
+<pre><code>./lessons/day01/check.sh</code></pre>
+  <p>Five green lines means you're done. If you get stuck, the answer is in <code>lessons/day01/solution/main.rs</code>.</p>
+  <p>If you have two minutes left, try this: add <code>let x = 5;</code> and then <code>x = 6;</code> on the next line, and read what the compiler says. Then run <code>cargo build --release</code> and compare the size and location of the result with the debug build.</p>
+</section>
+
+<section>
+  <div class="head"><h2>What to take away</h2><button class="listen">Listen</button></div>
+  <ul>
+    <li>Cargo is the single front door: new, build, run, check, add, and later test and publish.</li>
+    <li>The entry point is a location, <code>src/main.rs</code>, plus a function, <code>main</code>.</li>
+    <li>Dependencies are declared in <code>Cargo.toml</code>, come from crates.io, and are compiled per project. There is no environment to activate.</li>
+    <li>The output is a standalone executable in <code>target/</code>. The machine that runs it doesn't need Rust installed.</li>
+    <li>The compiler is strict, but it tells you what it wants.</li>
+  </ul>
+  <p>Tomorrow <code>kv</code> starts storing things, and you meet ownership, the one idea in Rust that has no Python equivalent.</p>
+</section>
+
+</main>
+<script>
+  // Reads a section's prose aloud with the system voice. Code blocks are skipped.
+  let current = null;
+  document.querySelectorAll("button.listen").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const wasPlaying = current === btn;
+      speechSynthesis.cancel();
+      if (current) current.textContent = "Listen";
+      current = null;
+      if (wasPlaying) return;
+
+      const copy = btn.closest("section").cloneNode(true);
+      copy.querySelectorAll("pre, button").forEach((el) => el.remove());
+      const speech = new SpeechSynthesisUtterance(copy.textContent.replace(/\s+/g, " "));
+      speech.rate = 1.05;
+      speech.onend = () => { if (current === btn) { btn.textContent = "Listen"; current = null; } };
+      current = btn;
+      btn.textContent = "Stop";
+      speechSynthesis.speak(speech);
+    });
+  });
+</script>
+</body>
+</html>
