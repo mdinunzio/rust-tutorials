@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 2: Ownership and borrowing</title>
+<link rel="stylesheet" href="../shared/lesson.css">
+</head>
+<body>
+<main>
+
+<h1>Day 2: Ownership and borrowing</h1>
+<p class="sub">About 30 minutes. This is the one idea in Rust with no Python equivalent, so today has more reading than most days.</p>
+
+<section>
+  <div class="head"><h2>Where we're going</h2><button class="listen">Listen</button></div>
+  <p>Today <code>kv</code> becomes a small shell that keeps data in memory while it runs:</p>
+<pre><code>$ cargo run
+kv v0.1.0
+&gt; set name matt
+OK
+&gt; get name
+matt
+&gt; get nope
+(nil)
+&gt; count
+1
+&gt; last
+name</code></pre>
+  <p>Press Control-D to quit. The store is a <code>HashMap</code>, Rust's <code>dict</code>. The code is nearly all written, in a way a Python programmer would naturally write it, and the compiler rejects it four times. Each rejection is one ownership rule.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The problem ownership solves</h2><button class="listen">Listen</button></div>
+  <p>Every language has to decide when memory is freed. Python counts references at runtime and frees an object when the count hits zero, with a garbage collector for cycles. C makes you free it yourself and lets you get it wrong. Rust does neither. It decides at compile time, using three rules:</p>
+  <ol>
+    <li>Every value has exactly one owner, which is a variable.</li>
+    <li>When the owner goes out of scope, the value is freed. Rust calls this a drop.</li>
+    <li>Ownership can be moved to a new owner, and then the old variable is dead.</li>
+  </ol>
+  <p>In Python, <code>b = a</code> gives you two names for one list. In Rust it means something else:</p>
+<pre><code>let a = vec![1, 2, 3];
+let b = a;            // the vector MOVES to b
+println!("{:?}", a);  // compile error: a was moved</code></pre>
+  <p>Passing a value to a function is the same thing. The function's parameter becomes the new owner, and when the function returns, the value is dropped. The caller can't use it again.</p>
+  <div class="note">Small fixed-size values like integers, floats and booleans are copied instead of moved, so <code>let y = x;</code> leaves both usable. The move rule bites for things that own heap memory: <code>String</code>, <code>Vec</code>, <code>HashMap</code>.</div>
+</section>
+
+<section>
+  <div class="head"><h2>Borrowing</h2><button class="listen">Listen</button></div>
+  <p>If moving were the only option, Rust would be unusable. So you can lend a value instead, by taking a reference. The owner keeps ownership, and the borrower promises to give it back.</p>
+<pre><code>fn total(numbers: &amp;Vec&lt;i32&gt;) -&gt; i32 {      // borrows, read-only
+    numbers.iter().sum()
+}
+
+fn add_one(numbers: &amp;mut Vec&lt;i32&gt;) {       // borrows, may modify
+    numbers.push(1);
+}
+
+let mut scores = vec![90, 85];
+println!("{}", total(&amp;scores));     // lend it read-only
+add_one(&amp;mut scores);               // lend it for writing
+println!("{:?}", scores);           // still ours: [90, 85, 1]</code></pre>
+  <p>Notice that the ampersand appears in two places: in the function's signature, and again at the call site. Rust wants the lending to be visible where it happens. You can always tell from a call whether a function might change your data.</p>
+  <p>Two rules govern references:</p>
+  <ul>
+    <li>At any moment you can have many read-only references, or exactly one mutable reference, but never both.</li>
+    <li>A reference can never outlive the value it points to.</li>
+  </ul>
+  <p>The first rule is what makes threads safe in Rust, which we'll cash in on day 8. The second is what rules out dangling pointers.</p>
+</section>
+
+<section>
+  <div class="head"><h2>String and &amp;str</h2><button class="listen">Listen</button></div>
+  <p>Rust has two main string types, and the difference is ownership.</p>
+  <table>
+    <tr><th></th><th><code>String</code></th><th><code>&amp;str</code></th></tr>
+    <tr><td>What it is</td><td>An owned, growable buffer on the heap</td><td>A borrowed view into someone else's text</td></tr>
+    <tr><td>Who frees it</td><td>Its owner, when dropped</td><td>Nobody. It's only a pointer and a length</td></tr>
+    <tr><td>Typical use</td><td>Storing text in a struct or collection</td><td>Function parameters, slices, literals</td></tr>
+  </table>
+<pre><code>let owned: String = String::from("hello world");
+let view: &amp;str = &amp;owned[0..5];          // points into `owned`, no copy
+let literal: &amp;str = "hi";               // points into the program binary
+let copy: String = view.to_string();    // allocates a new owned String</code></pre>
+  <p>The rule of thumb: take <code>&amp;str</code> as a parameter, and store <code>String</code> when the data has to live on. Going from <code>&amp;str</code> to <code>String</code> costs an allocation, so Rust makes you write it out with <code>to_string()</code>.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Start the exercise</h2><button class="listen">Listen</button></div>
+  <p>Your day 1 code is safe in git. From the <code>rust-tutorials</code> folder, copy in today's starter:</p>
+<pre><code>cp lessons/day02/starter/main.rs kv/src/main.rs
+cd kv
+cargo check</code></pre>
+  <p>Use <code>cargo check</code> while fixing errors. It's faster than a build. Read the file top to bottom once before you start, including the comments.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The five blanks</h2><button class="listen">Listen</button></div>
+
+  <p><span class="blank">Blank 1: storing borrowed text.</span> The first error is a type mismatch in <code>set</code>. The map is declared to hold <code>String</code> keys and values, meaning it owns its contents, but it's being handed two <code>&amp;str</code> views. Convert them. The compiler shows only this error at first, because type checking runs before the ownership checks.</p>
+
+  <p><span class="blank">Blank 2: writing through a read-only reference.</span> Now three ownership errors appear at once. Start with the one inside <code>set</code>. The function borrows the store read-only and then tries to insert into it. Fix the signature. Then run <code>cargo check</code> again and fix what it says about the call site, because the lending has to be visible there too.</p>
+
+  <p><span class="blank">Blank 3: a moved value.</span> The error on <code>count</code> says the store was moved in a previous iteration of the loop. Look at the signature of <code>count</code>: it takes the map by value, so the first call would hand over the whole store and drop it when the function returned. The compiler offers two fixes. One of them is <code>clone()</code>, which would copy the entire map just to count it. Pick the other one.</p>
+
+  <p><span class="blank">Blank 4: a reference that outlives its owner.</span> The last error says <code>line</code> does not live long enough. Trace the chain: <code>line</code> is a <code>String</code> owned by one pass of the loop, and it's dropped at the closing brace. <code>parts</code> is a list of views into <code>line</code>. <code>last_key</code> is declared outside the loop and is assigned one of those views, so on the next pass it would point at freed memory. In C this compiles and corrupts your data. Here it doesn't compile. Make <code>last_key</code> own its text: change its type and its starting value, and convert at the assignment. <code>String::new()</code> gives you an empty one.</p>
+
+  <p><span class="blank">Blank 5: write the lookup.</span> It compiles, but <code>get</code> prints nothing. A map lookup returns an <code>Option</code>: either <code>Some</code> reference to the value, or <code>None</code>. There's no <code>KeyError</code>. Day 3 covers this properly, but here's the shape, using a different map:</p>
+<pre><code>let ages: HashMap&lt;String, u32&gt; = HashMap::new();
+
+match ages.get("ada") {
+    Some(age) =&gt; println!("ada is {}", age),
+    None =&gt; println!("never heard of her"),
+}</code></pre>
+</section>
+
+<section>
+  <div class="head"><h2>Check your work</h2><button class="listen">Listen</button></div>
+  <p>Try it by hand with <code>cargo run</code>, then from the <code>rust-tutorials</code> folder:</p>
+<pre><code>./lessons/day02/check.sh</code></pre>
+  <p>The answer is in <code>lessons/day02/solution/main.rs</code> if you need it.</p>
+  <p>If you have time left, try this experiment. Inside the loop, right after <code>parts</code> is created, add <code>drop(line);</code> and read the error. You're trying to free a string while views into it are still alive, and the compiler can see that.</p>
+</section>
+
+<section>
+  <div class="head"><h2>What to take away</h2><button class="listen">Listen</button></div>
+  <ul>
+    <li>One owner per value. When the owner's scope ends, the value is freed, with no garbage collector involved.</li>
+    <li>Passing by value moves. Passing a reference lends.</li>
+    <li>Many readers or one writer, never both.</li>
+    <li>A reference can't outlive what it points to. If data has to live longer, own it.</li>
+    <li><code>String</code> owns, <code>&amp;str</code> borrows. Take <code>&amp;str</code>, store <code>String</code>.</li>
+    <li>Reaching for <code>clone()</code> to silence the compiler usually means a borrow was the right answer.</li>
+  </ul>
+  <p>Tomorrow that chain of <code>if</code> and <code>else if</code> gets replaced by an enum and <code>match</code>, and you'll see why Rust programmers like to say "make invalid states unrepresentable".</p>
+</section>
+
+</main>
+<script src="../shared/lesson.js"></script>
+</body>
+</html>
