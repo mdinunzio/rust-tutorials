@@ -2,6 +2,7 @@
 // There are five blanks. The compiler will lead you to the first two.
 
 use colored::Colorize;
+use std::env;
 
 fn main() {
     // `env!` (with a bang) is a macro that reads an environment variable at
@@ -17,11 +18,17 @@ fn main() {
     //     usage: kv <command> [args...]
     // and return early.
 
-    let command = &args[0];
-    let rest = &args[1..];
+    if args.len() == 1 {
+        println!("usage: kv <command> [args...]");
+        return;
+    }
+
+    let command = &args[1];
+    let rest = &args[2..];
 
     println!("command: {}", command);
 
     // BLANK 5: print `rest` with debug formatting so the output looks like
     //     args: ["name", "matt"]
+    println!("args: {:?}", rest);
 }
