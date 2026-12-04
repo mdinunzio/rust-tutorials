@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 3: Structs, enums, match and Option</title>
+<link rel="stylesheet" href="../shared/lesson.css">
+</head>
+<body>
+<main>
+
+<h1>Day 3: Structs, enums, match and Option</h1>
+<p class="sub">About 30 minutes. Today is about modelling data so that wrong programs don't compile.</p>
+
+<section>
+  <div class="head"><h2>Where we're going</h2><button class="listen">Listen</button></div>
+  <p>Yesterday's loop was a chain of <code>if</code> and <code>else if</code> that checked a list's length and its first word, then reached into it by index. It worked, but nothing stopped you from writing <code>parts[2]</code> in a branch where only two parts exist. Today the same shell is rebuilt in three stages:</p>
+<pre><code>text line  --parse--&gt;  Command  --execute--&gt;  reply  --&gt; print</code></pre>
+  <p>A line of text becomes a <code>Command</code> value, and from then on the rest of the program never touches raw text again. There's also one new command, <code>del</code>:</p>
+<pre><code>&gt; last
+(nil)
+&gt; set name matt
+OK
+&gt; del name
+1
+&gt; del name
+0</code></pre>
+</section>
+
+<section>
+  <div class="head"><h2>Structs and impl</h2><button class="listen">Listen</button></div>
+  <p>A struct is a class with the data and the behaviour written separately. The fields go in the <code>struct</code> block and the methods go in an <code>impl</code> block.</p>
+<pre><code>struct Counter {
+    name: String,
+    hits: u32,
+}
+
+impl Counter {
+    // No `self`: called as Counter::new("visits"). Like a @staticmethod.
+    fn new(name: &amp;str) -&gt; Counter {
+        Counter { name: name.to_string(), hits: 0 }
+    }
+
+    // &amp;self: borrows read-only.
+    fn report(&amp;self) -&gt; String {
+        format!("{}: {}", self.name, self.hits)
+    }
+
+    // &amp;mut self: borrows for writing.
+    fn hit(&amp;mut self) {
+        self.hits += 1;
+    }
+}</code></pre>
+  <p>Three things differ from Python. There is no <code>__init__</code>: a constructor is an ordinary function that builds the struct and returns it, and calling it <code>new</code> is only a convention. Every field must be given a value, so a half-built object can't exist. And <code>self</code> carries yesterday's lesson: each method says whether it reads, writes, or consumes the value.</p>
+  <div class="note">The last expression in a function, with no semicolon, is its return value. That's why <code>new</code> has no <code>return</code> keyword. You'll see this everywhere.</div>
+</section>
+
+<section>
+  <div class="head"><h2>Enums that carry data</h2><button class="listen">Listen</button></div>
+  <p>A Python <code>Enum</code> is a set of named constants. A Rust enum is more: each variant can hold its own data, of a different shape from the others.</p>
+<pre><code>enum Shape {
+    Circle { radius: f64 },
+    Rectangle { width: f64, height: f64 },
+    Point,
+}</code></pre>
+  <p>A <code>Shape</code> value is exactly one of these. A circle has a radius and nothing else. You can't ask a circle for its width, because that field doesn't exist on that variant. The closest thing in Python is a union of dataclasses, checked by a type checker if you run one. In Rust it's built into the language and always enforced.</p>
+</section>
+
+<section>
+  <div class="head"><h2>match</h2><button class="listen">Listen</button></div>
+  <p>You get data out of an enum with <code>match</code>, which picks the variant and unpacks its fields in one step.</p>
+<pre><code>fn area(shape: Shape) -&gt; f64 {
+    match shape {
+        Shape::Circle { radius } =&gt; 3.14159 * radius * radius,
+        Shape::Rectangle { width, height } =&gt; width * height,
+        Shape::Point =&gt; 0.0,
+    }
+}</code></pre>
+  <p>The important property is that <code>match</code> must be exhaustive. If you add a <code>Triangle</code> variant next month, every <code>match</code> on <code>Shape</code> in the whole program stops compiling until it handles triangles. The compiler hands you a to-do list of every place that needs updating. You'll feel that in blank 3.</p>
+  <p>Patterns work on more than enums. Today's parser matches on a slice:</p>
+<pre><code>match words.as_slice() {
+    ["hello"] =&gt; println!("just a greeting"),
+    ["hello", name] =&gt; println!("greeting for {}", name),
+    [] =&gt; println!("nothing"),
+    _ =&gt; println!("something else"),
+}</code></pre>
+  <p>Each arm checks the length and the literal words, and binds the rest to names. The underscore is the catch-all.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Option, and why there's no None</h2><button class="listen">Listen</button></div>
+  <p>In Python any variable can be <code>None</code>, and you find out at runtime with an <code>AttributeError</code>. Rust has no null. When a value might be absent, the type says so:</p>
+<pre><code>enum Option&lt;T&gt; {
+    Some(T),
+    None,
+}</code></pre>
+  <p>It's an ordinary enum from the standard library. An <code>Option&lt;String&gt;</code> is not a <code>String</code>, and you can't call string methods on it. You have to <code>match</code> first, which means you can't forget the missing case. And a plain <code>String</code> is always really there.</p>
+  <p>Yesterday <code>last_key</code> started as an empty string that meant "nothing yet". That's a stand-in value, and it's ambiguous. Today it's an <code>Option&lt;String&gt;</code>. This is what people mean by "make invalid states unrepresentable": choose types where the bad cases can't be written down, and the compiler checks your logic for free.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Start the exercise</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder:</p>
+<pre><code>cp lessons/day03/starter/main.rs kv/src/main.rs
+cd kv
+cargo check</code></pre>
+  <p>Read the file once from top to bottom first. Notice that <code>main</code> has shrunk to almost nothing, and that <code>execute</code> returns its reply as a <code>String</code> instead of printing. Keeping input and output at the edges and the logic in the middle is what will let us put this same code behind a network socket on day 8.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The six blanks</h2><button class="listen">Listen</button></div>
+  <p>You'll see three errors at first. One is about a moved value. Leave that one for blank 4.</p>
+
+  <p><span class="blank">Blank 1: write a constructor.</span> <code>main</code> calls <code>Store::new()</code> and it doesn't exist. Add it inside the <code>impl</code> block. It takes nothing and returns a <code>Store</code> with an empty map and no last key.</p>
+
+  <p><span class="blank">Blank 2: add a variant.</span> The parser builds a <code>Command::Delete</code>, and there's no such variant. Add it to the enum. Like <code>Get</code>, it carries a key.</p>
+
+  <p><span class="blank">Blank 3: the compiler's to-do list.</span> Run <code>cargo check</code> again. The earlier errors are gone and a new one has appeared: the <code>match</code> in <code>execute</code> is no longer exhaustive. Adding a variant broke the code that didn't know about it, which is exactly what you want. Write the arm. A map's <code>remove</code> method takes a reference to the key and returns an <code>Option</code> holding the removed value. Reply <code>1</code> if something was removed and <code>0</code> if not. When you don't need the value inside a <code>Some</code>, the pattern <code>Some(_)</code> ignores it.</p>
+
+  <p><span class="blank">Blank 4: two owners.</span> Now the moved-value error is back, in the <code>Set</code> arm. The key is moved into the map, and then the next line tries to use it again. Yesterday I said that reaching for <code>clone()</code> usually means you wanted a borrow. This is the other case. The map needs to own the key, and <code>last_key</code> needs to own it too, for as long as the store lives. Two owners means two copies, so here <code>clone()</code> is the honest answer.</p>
+
+  <p><span class="blank">Blank 5: a missing parser arm.</span> It compiles. Run it and try <code>set a 1</code> and then <code>get a</code>. The reply is "unknown command", because <code>parse</code> has no arm for <code>get</code>. Add one. The <code>del</code> arm beside it has the same shape.</p>
+
+  <p><span class="blank">Blank 6: replace the todo.</span> Type <code>last</code> and the program panics with "not yet implemented". The <code>todo!()</code> macro is a placeholder that satisfies the type checker and crashes if it's ever reached, which makes it handy while sketching. Replace it with a <code>match</code> that replies with the key, or <code>(nil)</code>. One hint: match on <code>&amp;self.last_key</code> with the ampersand. Without it you'd be trying to move the key out of the store, and the compiler won't allow that through a borrowed <code>self</code>.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Check your work</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder:</p>
+<pre><code>./lessons/day03/check.sh</code></pre>
+  <p>The answer is in <code>lessons/day03/solution/main.rs</code>.</p>
+  <p>If you have time left, add a command of your own from scratch, such as <code>clear</code>, which empties the store and replies <code>OK</code>. Start by adding the variant, then let the compiler tell you what else to change. Notice which mistake it can't catch for you.</p>
+</section>
+
+<section>
+  <div class="head"><h2>What to take away</h2><button class="listen">Listen</button></div>
+  <ul>
+    <li>A struct holds data. An <code>impl</code> block gives it methods. A constructor is an ordinary function.</li>
+    <li>An enum is "exactly one of these", and each variant carries its own data.</li>
+    <li><code>match</code> must cover every case, so adding a variant turns into a list of compile errors to fix.</li>
+    <li>There is no null. Absence is an <code>Option</code>, and you must handle it before you get the value.</li>
+    <li>Convert loose input into precise types at the edge of the program, and keep the inside free of raw text.</li>
+  </ul>
+  <p>Tomorrow we deal with all those <code>unwrap()</code> calls and the vague "unknown command" reply. Rust has no exceptions, and you'll see what it uses instead.</p>
+</section>
+
+</main>
+<script src="../shared/lesson.js"></script>
+</body>
+</html>
