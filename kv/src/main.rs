@@ -75,7 +75,7 @@ impl Store {
             Command::Set { key, value } => {
                 // BLANK 4: the compiler will object to these two lines.
                 self.map.insert(key.clone(), value);
-                self.last_key = Some(key.clone());
+                self.last_key = Some(key);
                 "OK".to_string()
             }
             Command::Get { key } => match self.map.get(&key) {
