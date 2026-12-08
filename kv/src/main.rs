@@ -1,30 +1,97 @@
-// Day 2 starter. Copy this file over kv/src/main.rs, then make it compile.
-// kv is now a little shell: it reads commands from stdin until you press Ctrl-D.
+// Day 3 starter. Copy this file over kv/src/main.rs, then make it compile.
 //
-//     set <key> <value>    store a value
-//     get <key>            print it, or (nil)
-//     count                how many keys are stored
-//     last                 the key most recently set
+// Same shell as yesterday, restructured into three stages:
 //
-// Five blanks. Four are compiler errors, and each one is an ownership rule.
+//     text line  --parse-->  Command  --execute-->  reply String  --> print
+//
+// New command today:
+//
+//     del <key>    remove a key. Replies 1 if it existed, 0 if it didn't.
+//
+// And `last` now replies (nil) when nothing has been set yet.
+// Six blanks, most of them short.
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 
 use colored::Colorize;
 
-// BLANKS 1 and 2 live in this function.
-fn set(store: &mut HashMap<String, String>, key: &str, value: &str) {
-    store.insert(key.to_string(), value.to_string());
+// Every command kv understands, with exactly the data each one needs.
+// BLANK 2: one command is missing from this list.
+enum Command {
+    Set { key: String, value: String },
+    Get { key: String },
+    Count,
+    Last,
+    Delete { key: String },
 }
 
-// BLANK 3 is caused by this function's signature.
-fn count(store: &HashMap<String, String>) -> usize {
-    store.len()
+// Turns a line of text into a Command, or None if it isn't one.
+fn parse(line: &str) -> Option<Command> {
+    let parts: Vec<&str> = line.split_whitespace().collect();
+
+    // A slice pattern matches on length and contents at once.
+    // Quoted items must match exactly. Bare names capture whatever is there.
+    match parts.as_slice() {
+        ["set", key, value] => Some(Command::Set {
+            key: key.to_string(),
+            value: value.to_string(),
+        }),
+        // BLANK 5: there is no arm for `get <key>`.
+        ["del", key] => Some(Command::Delete {
+            key: key.to_string(),
+        }),
+        ["count"] => Some(Command::Count),
+        ["last"] => Some(Command::Last),
+        ["get", key] => Some(Command::Get {
+            key: key.to_string(),
+        }),
+        _ => None,
+    }
 }
 
-// print! doesn't add a newline, and stdout only flushes on newlines,
-// so we flush by hand to make the prompt show up.
+struct Store {
+    map: HashMap<String, String>,
+    // None until the first `set`. No more empty-string stand-in.
+    last_key: Option<String>,
+}
+
+impl Store {
+    // BLANK 1: main calls Store::new(), which doesn't exist yet.
+    fn new() -> Store {
+        Store {
+            map: HashMap::new(),
+            last_key: None,
+        }
+    }
+    // Runs one command and returns the reply to show the user.
+    fn execute(&mut self, command: Command) -> String {
+        match command {
+            // BLANK 3: once Delete exists, it needs an arm here.
+            Command::Delete { key } => match self.map.remove(&key) {
+                Some(_) => "1".to_string(),
+                None => "0".to_string(),
+            },
+            Command::Set { key, value } => {
+                // BLANK 4: the compiler will object to these two lines.
+                self.map.insert(key.clone(), value);
+                self.last_key = Some(key.clone());
+                "OK".to_string()
+            }
+            Command::Get { key } => match self.map.get(&key) {
+                Some(value) => value.clone(),
+                None => "(nil)".to_string(),
+            },
+            Command::Count => self.map.len().to_string(),
+            // BLANK 6: reply with the last key set, or (nil).
+            Command::Last => match &self.last_key {
+                Some(key) => key.clone(),
+                None => "(nil)".to_string(),
+            },
+        }
+    }
+}
+
 fn prompt() {
     print!("> ");
     io::stdout().flush().unwrap();
@@ -33,38 +100,17 @@ fn prompt() {
 fn main() {
     println!("{} v{}", "kv".green().bold(), env!("CARGO_PKG_VERSION"));
 
-    let mut store: HashMap<String, String> = HashMap::new();
-
-    // BLANK 4: the type of this variable is the problem.
-    let mut last_key: String = String::new();
+    let mut store = Store::new();
 
     prompt();
     for line in io::stdin().lock().lines() {
-        // Reading can fail, so `line` arrives wrapped in a Result.
-        // `unwrap` means "give me the value or crash". Day 4 does this properly.
         let line = line.unwrap();
 
-        // `parts` borrows from `line`: each &str points into line's text.
-        let parts: Vec<&str> = line.split_whitespace().collect();
-
-        if parts.len() == 3 && parts[0] == "set" {
-            set(&mut store, parts[1], parts[2]);
-            last_key = parts[1].to_string();
-            println!("OK");
-        } else if parts.len() == 2 && parts[0] == "get" {
-            // BLANK 5: look up parts[1] in the store.
-            // Print the value if it's there, or (nil) if it isn't.
-            let key = parts[1].to_string();
-            match store.get(&key) {
-                Some(value) => println!("{}", value),
-                None => println!("(nil)"),
+        if !line.trim().is_empty() {
+            match parse(&line) {
+                Some(command) => println!("{}", store.execute(command)),
+                None => println!("unknown command"),
             }
-        } else if parts.len() == 1 && parts[0] == "count" {
-            println!("{}", count(&store));
-        } else if parts.len() == 1 && parts[0] == "last" {
-            println!("{}", last_key);
-        } else if !parts.is_empty() {
-            println!("unknown command");
         }
 
         prompt();
