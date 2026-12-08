@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 4: Errors as values</title>
+<link rel="stylesheet" href="../shared/lesson.css">
+</head>
+<body>
+<main>
+
+<h1>Day 4: Errors as values</h1>
+<p class="sub">About 30 minutes. Rust has no exceptions. Today you see what it has instead.</p>
+
+<section>
+  <div class="head"><h2>Where we're going</h2><button class="listen">Listen</button></div>
+  <p>So far every problem got the same reply, "unknown command", and the code leaned on <code>unwrap()</code>, which crashes the program when something fails. By the end of today <code>kv</code> explains itself:</p>
+<pre><code>&gt; set name
+error: usage: set &lt;key&gt; &lt;value&gt;
+&gt; bogus
+error: unknown command 'bogus'
+&gt; incr hits 5
+5
+&gt; incr hits 10
+15
+&gt; set name matt
+OK
+&gt; incr name 1
+error: 'matt' is not a whole number</code></pre>
+  <p>The new command, <code>incr</code>, adds a number to a stored value. It can fail in two places: when reading the amount you typed, and when reading what's already stored. That makes it a good tour of error handling.</p>
+</section>
+
+<section>
+  <div class="head"><h2>No exceptions</h2><button class="listen">Listen</button></div>
+  <p>In Python, any function call might raise, and nothing in the function's signature tells you. You find out from the documentation, or in production. An exception is an invisible second way out of every function.</p>
+  <p>In Rust a function that can fail returns a <code>Result</code>, which is another ordinary enum:</p>
+<pre><code>enum Result&lt;T, E&gt; {
+    Ok(T),     // it worked, here's the value
+    Err(E),    // it didn't, here's why
+}</code></pre>
+  <p>Failure is part of the return type, so you can see it in the signature, and the compiler won't let you use the value without dealing with the error case. Like <code>Option</code>, you take it apart with <code>match</code>:</p>
+<pre><code>fn read_port(text: &amp;str) -&gt; Result&lt;u16, String&gt; {
+    match text.parse::&lt;u16&gt;() {
+        Ok(port) =&gt; Ok(port),
+        Err(_) =&gt; Err(format!("bad port: {}", text)),
+    }
+}</code></pre>
+  <p>Here <code>parse</code> is the standard way to turn text into a number. The part in angle brackets says which type you want, and it returns a <code>Result</code> because the text might be nonsense. This function converts the library's error into one of its own.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The question mark</h2><button class="listen">Listen</button></div>
+  <p>If every call needed a four-line <code>match</code>, nobody would use Rust. Most of the time you want the same thing: if it worked, give me the value, and if it failed, stop and hand the error to my caller. That's what the question mark does.</p>
+<pre><code>fn connect(host: &amp;str, port_text: &amp;str) -&gt; Result&lt;String, String&gt; {
+    let port = read_port(port_text)?;
+    Ok(format!("{}:{}", host, port))
+}</code></pre>
+  <p>The line with the question mark means exactly this:</p>
+<pre><code>let port = match read_port(port_text) {
+    Ok(value) =&gt; value,
+    Err(error) =&gt; return Err(error),
+};</code></pre>
+  <p>So it behaves like an exception bubbling up, with two differences. You can see every place it might happen, because each one has a question mark. And it only works inside a function that itself returns a <code>Result</code>, so the possibility of failure is passed up through the signatures, all the way to wherever someone finally handles it.</p>
+  <div class="note">A <code>Result&lt;i64, E&gt;</code> is not an <code>i64</code>. You can't add to it or print it as a number. Forgetting to unwrap it, with a <code>match</code> or a question mark, is a type error, and it's blank 2.</div>
+</section>
+
+<section>
+  <div class="head"><h2>Your own error type</h2><button class="listen">Listen</button></div>
+  <p>A <code>String</code> works as an error, but an enum is better, for the same reason as yesterday: it lists every way things can go wrong, and <code>match</code> makes sure each one is handled.</p>
+<pre><code>enum ConfigError {
+    Missing(String),
+    TooLong { limit: usize },
+}</code></pre>
+  <p>To print one with curly braces in a format string, the type needs to implement <code>Display</code>. That's a trait, Rust's version of an interface, and it's the equivalent of writing <code>__str__</code>. Traits get a full day on day 6. For now, read this as "here's how to turn a <code>ConfigError</code> into text":</p>
+<pre><code>impl fmt::Display for ConfigError {
+    fn fmt(&amp;self, f: &amp;mut fmt::Formatter) -&gt; fmt::Result {
+        match self {
+            ConfigError::Missing(name) =&gt; write!(f, "missing setting {}", name),
+            ConfigError::TooLong { limit } =&gt; write!(f, "longer than {} characters", limit),
+        }
+    }
+}</code></pre>
+  <p><code>write!</code> is <code>println!</code> aimed at a destination, here the formatter <code>f</code>.</p>
+</section>
+
+<section>
+  <div class="head"><h2>When crashing is fine</h2><button class="listen">Listen</button></div>
+  <p>Rust still has a way to crash, called a panic. <code>unwrap()</code> on an <code>Err</code> panics, and so does indexing past the end of a list. The convention is:</p>
+  <ul>
+    <li>A <code>Result</code> is for things that can reasonably go wrong: bad input, a missing file, a dropped connection. The caller decides what to do.</li>
+    <li>A panic is for bugs, meaning situations that should be impossible if the code is right.</li>
+  </ul>
+  <p>So <code>unwrap()</code> is fine in a quick experiment or a test, and a warning sign in anything else. If you're sure a failure can't happen, use <code>expect("reason")</code> so the crash message at least says what you assumed.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Start the exercise</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder:</p>
+<pre><code>cp lessons/day04/starter/main.rs kv/src/main.rs
+cd kv
+cargo check</code></pre>
+  <p>Read the file through first. Three things have changed since yesterday. <code>parse</code> and <code>execute</code> both return a <code>Result</code> now. The parser has a second arm for each command, which catches the right word with the wrong number of arguments. And there's a small new function, <code>run_line</code>, that chains the two stages together with question marks. It's worth a look, because it's the whole idea in three lines.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The five blanks</h2><button class="listen">Listen</button></div>
+  <p>All three compiler errors show up at once this time. Take them in this order.</p>
+
+  <p><span class="blank">Blank 1: question marks in main.</span> The compiler says the question mark can only be used in a function that returns a <code>Result</code>. Yes, <code>main</code> is allowed to return one. If it returns an <code>Err</code>, the program prints the error and exits with a failure code. Give <code>main</code> the same return type as <code>prompt</code>, just above it, and make it return a success value at the end. The compiler suggests a different, fancier return type. Ignore that for now. We'll meet it on day 6.</p>
+
+  <p><span class="blank">Blank 2: a Result is not a number.</span> In the <code>Incr</code> arm of <code>execute</code>, one arm of a <code>match</code> produces a <code>Result</code> and the other produces a plain zero. The compiler suggests wrapping the zero in <code>Ok</code>. Try it if you're curious. The error moves two lines down, because then you'd be trying to add to a <code>Result</code>. The real fix is one character.</p>
+
+  <p><span class="blank">Blank 3: an unfinished Display.</span> The same kind of error as yesterday: a <code>match</code> that doesn't cover every variant. Add the missing arm so the message reads like the example at the top of this page, with the offending text in single quotes.</p>
+
+  <p><span class="blank">Blank 4: the incr parser arm.</span> It compiles. Run it and type <code>incr hits 5</code>. You get a usage error, because the parser has no arm for a well-formed <code>incr</code>. Add one, above the existing arm that reports the usage. The amount arrives as text and the <code>Command</code> wants an <code>i64</code>, so call <code>parse_number</code> on it. This is your own first question mark.</p>
+
+  <p><span class="blank">Blank 5: write parse_number.</span> Run <code>incr hits 5</code> again. Now it panics with "not yet implemented", because <code>parse_number</code> is still a <code>todo!()</code>. Write it. It should turn text into an <code>i64</code>, or return a <code>NotANumber</code> error holding the text. The <code>read_port</code> example above has the same shape.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Check your work</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder:</p>
+<pre><code>./lessons/day04/check.sh</code></pre>
+  <p>The answer is in <code>lessons/day04/solution/main.rs</code>.</p>
+  <p>If you have time left, break it on purpose. Type <code>incr big 9223372036854775807</code> and then <code>incr big 1</code>. That first number is the largest an <code>i64</code> can hold, and the program panics on overflow. Python integers grow without limit, and Rust's don't. Look up <code>checked_add</code>, which returns an <code>Option</code>, and turn the panic into a proper error with a new <code>KvError</code> variant.</p>
+</section>
+
+<section>
+  <div class="head"><h2>What to take away</h2><button class="listen">Listen</button></div>
+  <ul>
+    <li>Failure is a return value. If a function can fail, its signature says so.</li>
+    <li>The question mark means "give me the value, or return the error to my caller".</li>
+    <li>An error enum lists every way things can go wrong, and <code>match</code> keeps you honest about handling each one.</li>
+    <li>Use a <code>Result</code> for problems you expect, and a panic for bugs.</li>
+    <li>Real projects usually reach for two crates here: <code>thiserror</code>, which writes the <code>Display</code> code for you, and <code>anyhow</code>, a catch-all error type for applications. Both are thin layers over what you wrote by hand today.</li>
+  </ul>
+  <p>Tomorrow the single file gets split up. You'll turn <code>kv</code> into a library plus a thin program that uses it, learn how modules and visibility work, write your first tests, and take the first quiz.</p>
+</section>
+
+</main>
+<script src="../shared/lesson.js"></script>
+</body>
+</html>
