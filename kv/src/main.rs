@@ -1,118 +1,170 @@
-// Day 3 starter. Copy this file over kv/src/main.rs, then make it compile.
+// Day 4 starter. Copy this file over kv/src/main.rs, then make it compile.
 //
-// Same shell as yesterday, restructured into three stages:
-//
-//     text line  --parse-->  Command  --execute-->  reply String  --> print
+// Nothing in here panics on bad input any more. Every function that can
+// fail says so in its return type, and errors carry a real message.
 //
 // New command today:
 //
-//     del <key>    remove a key. Replies 1 if it existed, 0 if it didn't.
+//     incr <key> <amount>    add a whole number to a stored value
+//                            (a missing key counts as 0)
 //
-// And `last` now replies (nil) when nothing has been set yet.
-// Six blanks, most of them short.
+// Five blanks. Three are compiler errors, two show up when you run it.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::io::{self, BufRead, Write};
 
 use colored::Colorize;
 
-// Every command kv understands, with exactly the data each one needs.
-// BLANK 2: one command is missing from this list.
+// Everything that can go wrong in kv. It's an ordinary enum.
+// `&'static str` is a string literal: text baked into the program itself,
+// so it lives for the whole run and never needs freeing.
+enum KvError {
+    UnknownCommand(String),
+    Usage(&'static str),
+    NotANumber(String),
+}
+
+// Display is what `{}` uses to print a value. This is Python's __str__.
+// BLANK 3: this match is missing an arm.
+impl fmt::Display for KvError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            KvError::UnknownCommand(name) => write!(f, "unknown command '{}'", name),
+            KvError::Usage(usage) => write!(f, "usage: {}", usage),
+        }
+    }
+}
+
 enum Command {
     Set { key: String, value: String },
     Get { key: String },
+    Delete { key: String },
+    Incr { key: String, amount: i64 },
     Count,
     Last,
-    Delete { key: String },
 }
 
-// Turns a line of text into a Command, or None if it isn't one.
-fn parse(line: &str) -> Option<Command> {
+// BLANK 5: turn text into an i64, or a KvError::NotANumber holding the text.
+fn parse_number(text: &str) -> Result<i64, KvError> {
+    todo!()
+}
+
+// Each command gets two arms: the correct shape, then `[name, ..]`,
+// which matches the same first word with any other number of arguments.
+fn parse(line: &str) -> Result<Command, KvError> {
     let parts: Vec<&str> = line.split_whitespace().collect();
 
-    // A slice pattern matches on length and contents at once.
-    // Quoted items must match exactly. Bare names capture whatever is there.
     match parts.as_slice() {
-        ["set", key, value] => Some(Command::Set {
+        ["set", key, value] => Ok(Command::Set {
             key: key.to_string(),
             value: value.to_string(),
         }),
-        // BLANK 5: there is no arm for `get <key>`.
-        ["del", key] => Some(Command::Delete {
+        ["set", ..] => Err(KvError::Usage("set <key> <value>")),
+
+        ["get", key] => Ok(Command::Get {
             key: key.to_string(),
         }),
-        ["count"] => Some(Command::Count),
-        ["last"] => Some(Command::Last),
-        ["get", key] => Some(Command::Get {
+        ["get", ..] => Err(KvError::Usage("get <key>")),
+
+        ["del", key] => Ok(Command::Delete {
             key: key.to_string(),
         }),
-        _ => None,
+        ["del", ..] => Err(KvError::Usage("del <key>")),
+
+        // BLANK 4: there is no arm for a well-formed `incr <key> <amount>`.
+        ["incr", ..] => Err(KvError::Usage("incr <key> <amount>")),
+
+        ["count"] => Ok(Command::Count),
+        ["count", ..] => Err(KvError::Usage("count")),
+
+        ["last"] => Ok(Command::Last),
+        ["last", ..] => Err(KvError::Usage("last")),
+
+        [name, ..] => Err(KvError::UnknownCommand(name.to_string())),
+        [] => Err(KvError::Usage("<command> [args...]")),
     }
 }
 
 struct Store {
     map: HashMap<String, String>,
-    // None until the first `set`. No more empty-string stand-in.
     last_key: Option<String>,
 }
 
 impl Store {
-    // BLANK 1: main calls Store::new(), which doesn't exist yet.
     fn new() -> Store {
         Store {
             map: HashMap::new(),
             last_key: None,
         }
     }
-    // Runs one command and returns the reply to show the user.
-    fn execute(&mut self, command: Command) -> String {
+
+    fn execute(&mut self, command: Command) -> Result<String, KvError> {
         match command {
-            // BLANK 3: once Delete exists, it needs an arm here.
-            Command::Delete { key } => match self.map.remove(&key) {
-                Some(_) => "1".to_string(),
-                None => "0".to_string(),
-            },
             Command::Set { key, value } => {
-                // BLANK 4: the compiler will object to these two lines.
-                self.map.insert(key.clone(), value);
-                self.last_key = Some(key);
-                "OK".to_string()
+                self.last_key = Some(key.clone());
+                self.map.insert(key, value);
+                Ok("OK".to_string())
             }
             Command::Get { key } => match self.map.get(&key) {
-                Some(value) => value.clone(),
-                None => "(nil)".to_string(),
+                Some(value) => Ok(value.clone()),
+                None => Ok("(nil)".to_string()),
             },
-            Command::Count => self.map.len().to_string(),
-            // BLANK 6: reply with the last key set, or (nil).
+            Command::Delete { key } => match self.map.remove(&key) {
+                Some(_) => Ok("1".to_string()),
+                None => Ok("0".to_string()),
+            },
+            Command::Incr { key, amount } => {
+                // BLANK 2: the two arms of this match disagree about their type.
+                let current = match self.map.get(&key) {
+                    Some(text) => parse_number(text),
+                    None => 0,
+                };
+                let next = current + amount;
+                self.map.insert(key, next.to_string());
+                Ok(next.to_string())
+            }
+            Command::Count => Ok(self.map.len().to_string()),
             Command::Last => match &self.last_key {
-                Some(key) => key.clone(),
-                None => "(nil)".to_string(),
+                Some(key) => Ok(key.clone()),
+                None => Ok("(nil)".to_string()),
             },
         }
     }
 }
 
-fn prompt() {
-    print!("> ");
-    io::stdout().flush().unwrap();
+// One line in, one line out. Both stages can fail, and `?` passes
+// either failure straight up to the caller.
+fn run_line(store: &mut Store, line: &str) -> Result<String, KvError> {
+    let command = parse(line)?;
+    let reply = store.execute(command)?;
+    Ok(reply)
 }
 
+fn prompt() -> Result<(), io::Error> {
+    print!("> ");
+    io::stdout().flush()?;
+    Ok(())
+}
+
+// BLANK 1: this function uses `?` three times, but its signature
+// doesn't allow that yet. It also needs a final value to return.
 fn main() {
     println!("{} v{}", "kv".green().bold(), env!("CARGO_PKG_VERSION"));
 
     let mut store = Store::new();
 
-    prompt();
+    prompt()?;
     for line in io::stdin().lock().lines() {
-        let line = line.unwrap();
+        let line = line?;
 
         if !line.trim().is_empty() {
-            match parse(&line) {
-                Some(command) => println!("{}", store.execute(command)),
-                None => println!("unknown command"),
+            match run_line(&mut store, &line) {
+                Ok(reply) => println!("{}", reply),
+                Err(error) => println!("{} {}", "error:".red(), error),
             }
         }
 
-        prompt();
+        prompt()?;
     }
 }
