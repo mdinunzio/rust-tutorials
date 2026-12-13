@@ -32,6 +32,7 @@ impl fmt::Display for KvError {
         match self {
             KvError::UnknownCommand(name) => write!(f, "unknown command '{}'", name),
             KvError::Usage(usage) => write!(f, "usage: {}", usage),
+            KvError::NotANumber(number) => write!(f, "'{}' is not a whole number", number),
         }
     }
 }
@@ -47,7 +48,10 @@ enum Command {
 
 // BLANK 5: turn text into an i64, or a KvError::NotANumber holding the text.
 fn parse_number(text: &str) -> Result<i64, KvError> {
-    todo!()
+    match text.parse::<i64>() {
+        Ok(number) => Ok(number),
+        Err(_) => Err(KvError::NotANumber(text.to_string())),
+    }
 }
 
 // Each command gets two arms: the correct shape, then `[name, ..]`,
@@ -73,6 +77,10 @@ fn parse(line: &str) -> Result<Command, KvError> {
         ["del", ..] => Err(KvError::Usage("del <key>")),
 
         // BLANK 4: there is no arm for a well-formed `incr <key> <amount>`.
+        ["incr", key, amount] => Ok(Command::Incr {
+            key: key.to_string(),
+            amount: parse_number(amount)?,
+        }),
         ["incr", ..] => Err(KvError::Usage("incr <key> <amount>")),
 
         ["count"] => Ok(Command::Count),
@@ -117,7 +125,7 @@ impl Store {
             Command::Incr { key, amount } => {
                 // BLANK 2: the two arms of this match disagree about their type.
                 let current = match self.map.get(&key) {
-                    Some(text) => parse_number(text),
+                    Some(text) => parse_number(text)?,
                     None => 0,
                 };
                 let next = current + amount;
@@ -149,7 +157,7 @@ fn prompt() -> Result<(), io::Error> {
 
 // BLANK 1: this function uses `?` three times, but its signature
 // doesn't allow that yet. It also needs a final value to return.
-fn main() {
+fn main() -> Result<(), io::Error> {
     println!("{} v{}", "kv".green().bold(), env!("CARGO_PKG_VERSION"));
 
     let mut store = Store::new();
@@ -167,4 +175,5 @@ fn main() {
 
         prompt()?;
     }
+    Ok(())
 }
