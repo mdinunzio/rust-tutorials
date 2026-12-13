@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 5: Modules, crates and tests</title>
+<link rel="stylesheet" href="../shared/lesson.css">
+</head>
+<body>
+<main>
+
+<h1>Day 5: Modules, crates and tests</h1>
+<p class="sub">About 30 minutes, plus a 12-question quiz. No new behaviour today. The same program gets a proper shape.</p>
+
+<section>
+  <div class="head"><h2>Where we're going</h2><button class="listen">Listen</button></div>
+  <p>Everything lives in one 170-line file. Today you split it into a library that holds the logic and a thin program that uses it, and you add tests.</p>
+<pre><code>kv/
+├── Cargo.toml
+├── src/
+│   ├── lib.rs        the library's root
+│   ├── error.rs      KvError
+│   ├── command.rs    Command and the parser
+│   ├── store.rs      Store
+│   └── main.rs       the program: just the input loop
+└── tests/
+    └── session.rs    an integration test</code></pre>
+  <p>This is the shape of most real Rust projects, and it's the difference you asked about at the start: a library other code can import, next to an application you run.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Packages, crates, modules</h2><button class="listen">Listen</button></div>
+  <p>Three words that sound alike and mean different things.</p>
+  <table>
+    <tr><th>Rust</th><th>What it is</th><th>Closest Python idea</th></tr>
+    <tr><td>Package</td><td>A folder with a <code>Cargo.toml</code>. The thing you publish and version.</td><td>A project with a <code>pyproject.toml</code></td></tr>
+    <tr><td>Crate</td><td>One unit of compilation: either a library or a program.</td><td>No exact match. Roughly, one importable package or one script</td></tr>
+    <tr><td>Module</td><td>A namespace inside a crate.</td><td>A module, meaning one <code>.py</code> file</td></tr>
+  </table>
+  <p>A package can contain one library crate and any number of program crates, which Rust calls binaries. Cargo finds them by file name:</p>
+  <ul>
+    <li><code>src/lib.rs</code> exists, so the package has a library.</li>
+    <li><code>src/main.rs</code> exists, so the package has a binary.</li>
+  </ul>
+  <p>Have both and you get two crates in one package, both named after the package. The important part is that they really are separate. The binary uses the library the same way it uses <code>colored</code>: by name, from the outside, seeing only what the library chose to make public.</p>
+  <div class="note">On crates.io, what people depend on is your library crate. A binary crate is what <code>cargo install</code> puts on someone's machine. Shipping both from one package is common: the library for other programmers, the binary for users.</div>
+</section>
+
+<section>
+  <div class="head"><h2>Modules must be declared</h2><button class="listen">Listen</button></div>
+  <p>This is the biggest surprise coming from Python. In Python, a file is importable because it exists. In Rust, a file is not part of your program until some other file declares it.</p>
+<pre><code>// in src/lib.rs
+mod shapes;      // "there is a module called shapes. Go find it."</code></pre>
+  <p>When the compiler sees that line, it looks for <code>src/shapes.rs</code>, or <code>src/shapes/mod.rs</code> if the module has children. Without that line, <code>shapes.rs</code> can sit in the folder forever and never be compiled. So a crate is a tree: the root file declares modules, those can declare their own, and the compiler only follows the declarations.</p>
+  <p>Don't confuse <code>mod</code> with <code>use</code>. <code>mod</code> says a module exists, and you write it once. <code>use</code> is a shortcut to a name, like Python's <code>import</code>, and you write it wherever you want the shortcut.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Paths and visibility</h2><button class="listen">Listen</button></div>
+  <p>Once modules exist, you refer to things in them by path:</p>
+<pre><code>use crate::shapes::Circle;     // crate = the root of THIS crate
+use super::helpers::clamp;     // super = the parent module
+use std::collections::HashMap; // another crate, by its name</code></pre>
+  <p>Paths starting with <code>crate</code> are what you'll use most. They're absolute, and they keep working when you move the file that uses them.</p>
+  <p>Everything in Rust is private by default, which is the opposite of Python. A function, struct or enum can only be used inside the module that defines it, unless you mark it:</p>
+<pre><code>fn helper() {}             // this module only
+pub(crate) fn shared() {}  // anywhere in this crate, but not outside it
+pub fn api() {}            // anyone, including other crates
+
+pub struct Account {
+    pub owner: String,     // fields have their own visibility
+    balance: i64,          // private: outsiders must go through methods
+}</code></pre>
+  <p>Python uses a leading underscore to say "please don't touch". Rust enforces it. That lets a library change its internals freely, because the compiler guarantees nobody outside depends on them.</p>
+  <p>One more tool: <code>pub use</code> re-exports a name. A library's root file often re-exports its main types so users can write <code>kv::Store</code> without knowing it lives in <code>store.rs</code>. It plays the role of the imports in an <code>__init__.py</code>.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Tests</h2><button class="listen">Listen</button></div>
+  <p>Testing is built into Cargo. There's nothing to install. Rust has two kinds of test, and they live in different places.</p>
+  <p>Unit tests go in the same file as the code, in a child module that only exists during testing:</p>
+<pre><code>fn double(n: i32) -&gt; i32 {
+    n * 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;          // bring in everything from the parent
+
+    #[test]
+    fn doubles_a_number() {
+        assert_eq!(double(4), 8);
+    }
+}</code></pre>
+  <p>Because the test module is a child of the code it tests, it can see private items. That's the answer to "how do I test a private function".</p>
+  <p>Integration tests go in a <code>tests</code> folder beside <code>src</code>, not inside it. Cargo compiles each file there as its own separate crate, so those tests can only reach your public interface. They check that the library works the way an outside user would use it.</p>
+  <p><code>cargo test</code> runs both kinds. A test passes if it finishes without panicking, and <code>assert_eq!</code> panics when its two arguments differ.</p>
+  <div class="note">To compare two values with <code>assert_eq!</code>, the type must support <code>==</code>, and to report a failure it must be printable with <code>{:?}</code>. Your own types get neither for free. Writing <code>#[derive(Debug, PartialEq)]</code> on the line above a struct or enum asks the compiler to generate both, much as <code>@dataclass</code> generates <code>__eq__</code> and <code>__repr__</code>.</div>
+</section>
+
+<section>
+  <div class="head"><h2>Start the exercise</h2><button class="listen">Listen</button></div>
+  <p>I've already cut yesterday's file into pieces. From the <code>rust-tutorials</code> folder, copy them into place:</p>
+<pre><code>cp lessons/day05/starter/src/*.rs kv/src/
+cd kv
+cargo check</code></pre>
+  <p>That replaces <code>main.rs</code> and adds four new files. Open all five and skim them before fixing anything. Start with <code>main.rs</code>, which is now 35 lines and contains no logic, and <code>lib.rs</code>, which is the table of contents for the library.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The six blanks</h2><button class="listen">Listen</button></div>
+
+  <p><span class="blank">Blank 1: files the compiler can't see.</span> Three unresolved imports in <code>lib.rs</code>. The files are right there in the folder, and that isn't enough. Declare the three modules at the top of <code>lib.rs</code>.</p>
+
+  <p><span class="blank">Blank 2: a name from another module.</span> Now <code>command.rs</code> can't find <code>KvError</code>, many times over. In the single file everything shared one namespace. Now each file is its own. One <code>use</code> line at the top of <code>command.rs</code> fixes all of them. Look at the top of <code>store.rs</code> if you want to see the shape.</p>
+
+  <p><span class="blank">Blank 3: private to its module.</span> Two errors about privacy. <code>store.rs</code> wants to call <code>parse_number</code>, which is private to <code>command.rs</code>. And <code>lib.rs</code> wants to call <code>execute</code>, which is private to <code>store.rs</code>. Make both visible. Either <code>pub</code> or <code>pub(crate)</code> will compile. Think about which one you'd want for each: is this something users of the library should be able to call?</p>
+
+  <p><span class="blank">Blank 4: a different crate.</span> One error left, and notice where it is: in <code>main.rs</code>, and the message now says it's compiling the binary, not the library. The library compiled on its own. The binary is an outside user of it and can't call <code>Store::new</code>. This time only plain <code>pub</code> will do. Try <code>pub(crate)</code> first if you'd like to see why.</p>
+
+  <p>At this point <code>cargo run</code> works exactly as it did yesterday.</p>
+
+  <p><span class="blank">Blank 5: make the tests compile.</span> Run <code>cargo test</code>. The unit tests don't compile, because <code>assert_eq!</code> can't compare or print a <code>Command</code> or a <code>KvError</code>. Add the derive line described above to both enums. Then run <code>cargo test</code> again and read the output. It's grouped by crate: the library's unit tests, then the binary's, of which there are none.</p>
+
+  <p><span class="blank">Blank 6: two tests of your own.</span> First, write a unit test at the bottom of <code>store.rs</code> that checks <code>incr</code> on a missing key starts from zero. The tests above it show the shape. Second, there's an integration test waiting at <code>lessons/day05/starter/session.rs</code>. Put it where Cargo looks for integration tests. You'll need to create the folder. Run <code>cargo test</code> once more and find it in the output as a third group.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Check your work</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder:</p>
+<pre><code>./lessons/day05/check.sh</code></pre>
+  <p>The answer is in <code>lessons/day05/solution</code>, laid out as the finished project.</p>
+  <p>Two experiments if you have time. In <code>tests/session.rs</code>, try to read <code>store.map</code> and see what the compiler says, then compare with the unit test in <code>store.rs</code> that does exactly that. And break something on purpose, such as changing <code>"OK"</code> to <code>"ok"</code> in <code>store.rs</code>, and look at how a failing test reports itself.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Then take the quiz</h2><button class="listen">Listen</button></div>
+  <p>Twelve multiple-choice questions on days 1 to 5. Each one explains the answer after you choose. From the <code>rust-tutorials</code> folder:</p>
+<pre><code>open lessons/quiz1/quiz.html</code></pre>
+  <p>At the end there's a button that copies your results. Paste them to me and I'll use them to decide what to revisit.</p>
+</section>
+
+<section>
+  <div class="head"><h2>What to take away</h2><button class="listen">Listen</button></div>
+  <ul>
+    <li>A package holds crates. A crate is a library or a binary. A module is a namespace inside a crate.</li>
+    <li><code>lib.rs</code> and <code>main.rs</code> are the roots of two separate crates. The binary uses the library from outside.</li>
+    <li>A file isn't a module until a <code>mod</code> line declares it.</li>
+    <li>Everything is private unless marked <code>pub</code>. Privacy is enforced, at the module level and again at the crate level.</li>
+    <li>Unit tests sit beside the code and can see private items. Integration tests sit in <code>tests</code> and see only the public interface.</li>
+    <li>Keeping logic in the library and input and output in the binary is what makes the logic testable. Notice that none of today's tests needed to fake a keyboard.</li>
+  </ul>
+  <p>When a project grows past one package, Cargo has workspaces: several packages in one repository sharing a lock file and a build folder. We'll set one up when <code>kv</code> gets a server and a client.</p>
+  <p>Next comes traits. You'll define what "a storage backend" means and write two interchangeable ones.</p>
+</section>
+
+</main>
+<script src="../shared/lesson.js"></script>
+</body>
+</html>

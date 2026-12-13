@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz 1: Days 1 to 5</title>
+<link rel="stylesheet" href="../shared/lesson.css">
+<style>
+  .q h2 { font-size: 1.25rem; line-height: 1.4; }
+  .q .num { color: var(--muted); font-weight: 400; }
+  .options { display: grid; gap: .6rem; margin-top: 1rem; }
+  .options button {
+    font: inherit; text-align: left; padding: .7rem 1rem; border-radius: 8px;
+    border: 1px solid var(--rule); background: transparent; color: var(--fg); cursor: pointer;
+  }
+  .options button:hover:not(:disabled) { border-color: var(--accent); }
+  .options button:disabled { cursor: default; opacity: .75; }
+  .options button.right { border-color: #2e9e5b; background: rgba(46, 158, 91, .15); opacity: 1; }
+  .options button.wrong { border-color: #d24b4b; background: rgba(210, 75, 75, .15); opacity: 1; }
+  .why { margin-top: 1rem; }
+  .verdict { font-weight: 700; }
+  #score { font-size: 1.6rem; font-weight: 700; }
+  #copy {
+    font: inherit; padding: .6rem 1.2rem; border-radius: 2rem; cursor: pointer;
+    border: 1px solid var(--accent); background: transparent; color: var(--accent);
+  }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Quiz 1: Days 1 to 5</h1>
+<p class="sub">Twelve questions. Pick an answer to see whether it's right and why. There's no timer, and guessing is fine: the explanations are the point.</p>
+
+<div id="questions"></div>
+
+<section id="results" hidden>
+  <h2>Result</h2>
+  <p id="score"></p>
+  <p id="summary"></p>
+  <p><button id="copy">Copy results</button> <span id="copied" class="sub"></span></p>
+  <p class="sub">Paste the copied text into the chat and I'll go over anything you missed.</p>
+</section>
+
+</main>
+<script>
+const QUESTIONS = [
+  {
+    topic: "Cargo and entry points",
+    text: "You run <code>cargo new notes</code> and then <code>cargo run</code>. Where does execution begin?",
+    options: [
+      "In whichever <code>.rs</code> file is listed first in <code>Cargo.toml</code>",
+      "In the <code>main</code> function of <code>src/main.rs</code>",
+      "In <code>src/notes.rs</code>, because it matches the package name",
+      "At the top of <code>src/lib.rs</code>, running line by line",
+    ],
+    answer: 1,
+    why: "The entry point is fixed by convention: a binary crate's root is <code>src/main.rs</code>, and it starts at <code>fn main</code>. Nothing runs at the top level of a file the way it does in Python.",
+  },
+  {
+    topic: "Moves",
+    text: "What happens with this code?<pre><code>let a = String::from(\"hi\");\nlet b = a;\nprintln!(\"{}\", a);</code></pre>",
+    options: [
+      "It prints <code>hi</code>, because <code>a</code> and <code>b</code> refer to the same string",
+      "It prints <code>hi</code>, because the string was copied",
+      "It doesn't compile, because the string was moved to <code>b</code>",
+      "It compiles, then panics at runtime",
+    ],
+    answer: 2,
+    why: "A <code>String</code> owns heap memory, so assignment moves it. After <code>let b = a;</code>, <code>b</code> is the owner and <code>a</code> can't be used. Ownership mistakes are caught at compile time, never at runtime.",
+  },
+  {
+    topic: "Copy types",
+    text: "And this one?<pre><code>let a = 5;\nlet b = a;\nprintln!(\"{}\", a);</code></pre>",
+    options: [
+      "It doesn't compile, for the same reason as the string version",
+      "It prints <code>5</code>, because integers are copied, not moved",
+      "It prints <code>5</code>, because <code>b</code> is a reference to <code>a</code>",
+      "It compiles with a warning about a moved value",
+    ],
+    answer: 1,
+    why: "Small fixed-size values such as integers, floats and booleans are copied on assignment, so both variables stay usable. The move rule applies to types that own something, like <code>String</code>, <code>Vec</code> and <code>HashMap</code>.",
+  },
+  {
+    topic: "Borrowing",
+    text: "You want a function that adds an item to the caller's list, and the caller should keep using the list afterwards. Which signature?",
+    options: [
+      "<code>fn add(items: Vec&lt;String&gt;)</code>",
+      "<code>fn add(items: &amp;Vec&lt;String&gt;)</code>",
+      "<code>fn add(items: &amp;mut Vec&lt;String&gt;)</code>",
+      "<code>fn add(mut items: Vec&lt;String&gt;)</code>",
+    ],
+    answer: 2,
+    why: "<code>&amp;mut</code> borrows the list for writing and hands it back. Plain <code>&amp;</code> can only read. The two versions without an ampersand take ownership, so the caller loses the list. <code>mut items</code> only makes the function's own copy changeable.",
+  },
+  {
+    topic: "Lifetimes of borrows",
+    text: "On day 2, <code>last_key</code> was declared outside the loop as a <code>&amp;str</code> and assigned a piece of <code>line</code> inside the loop. Why did the compiler reject it?",
+    options: [
+      "A <code>&amp;str</code> can't be reassigned",
+      "<code>line</code> is dropped at the end of each pass, and the reference would outlive it",
+      "You can't have two references to the same string",
+      "Variables declared outside a loop can't be changed inside it",
+    ],
+    answer: 1,
+    why: "A reference can never outlive the value it points to. <code>line</code> is freed at the end of each pass of the loop, so a reference kept past that point would dangle. The fix was to make <code>last_key</code> a <code>String</code> that owns its own copy.",
+  },
+  {
+    topic: "Exhaustive match",
+    text: "You add a new variant to an enum. Elsewhere, a <code>match</code> on that enum lists the old variants and has no <code>_</code> arm. What happens?",
+    options: [
+      "It compiles, and the new variant falls through and does nothing",
+      "It compiles, and panics if the new variant ever reaches that <code>match</code>",
+      "It doesn't compile until that <code>match</code> handles the new variant",
+      "It compiles with a warning",
+    ],
+    answer: 2,
+    why: "<code>match</code> must cover every case. Adding a variant makes every non-wildcard <code>match</code> on that enum a compile error, which gives you a list of every place to update. A <code>_</code> arm switches that help off, so use it sparingly.",
+  },
+  {
+    topic: "Option",
+    text: "What happens with this code?<pre><code>let found: Option&lt;u32&gt; = Some(3);\nlet next = found + 1;</code></pre>",
+    options: [
+      "<code>next</code> is <code>4</code>",
+      "<code>next</code> is <code>Some(4)</code>",
+      "It doesn't compile: an <code>Option&lt;u32&gt;</code> is not a <code>u32</code>",
+      "It compiles, and would panic if <code>found</code> were <code>None</code>",
+    ],
+    answer: 2,
+    why: "An <code>Option&lt;u32&gt;</code> is a different type from <code>u32</code>, and you can't do arithmetic on it. You have to take it apart first, with <code>match</code> for example, which forces you to decide what happens when it's <code>None</code>.",
+  },
+  {
+    topic: "The question mark",
+    text: "Inside a function that returns <code>Result&lt;String, KvError&gt;</code>, what does the <code>?</code> do here if <code>parse</code> returns an <code>Err</code>?<pre><code>let command = parse(line)?;</code></pre>",
+    options: [
+      "It panics with the error message",
+      "It returns that <code>Err</code> from the current function immediately",
+      "It sets <code>command</code> to <code>None</code> and carries on",
+      "It logs the error and retries",
+    ],
+    answer: 1,
+    why: "<code>?</code> means: on <code>Ok</code>, give me the value inside; on <code>Err</code>, return that error to my caller right now. That's why it only works in a function whose own return type is a <code>Result</code>.",
+  },
+  {
+    topic: "Declaring modules",
+    text: "You create <code>src/util.rs</code> containing <code>pub fn helper()</code>. In <code>src/lib.rs</code> you write <code>use crate::util::helper;</code> and the compiler says it can't find <code>util</code>. Why?",
+    options: [
+      "The file has to be named <code>mod_util.rs</code>",
+      "Nothing declares the module: <code>lib.rs</code> needs <code>mod util;</code>",
+      "<code>util.rs</code> needs to be listed in <code>Cargo.toml</code>",
+      "You need to run <code>cargo build</code> once before new files are visible",
+    ],
+    answer: 1,
+    why: "A file is not part of the crate until a <code>mod</code> line declares it. <code>use</code> only creates a shortcut to a name that already exists in the module tree. It doesn't add anything to the tree.",
+  },
+  {
+    topic: "Crate boundaries",
+    text: "<code>src/lib.rs</code> contains <code>fn greet()</code> with no <code>pub</code>. <code>src/main.rs</code> in the same package tries to call <code>notes::greet()</code> and fails. What's the best explanation?",
+    options: [
+      "<code>main.rs</code> and <code>lib.rs</code> are separate crates, and the binary can only see the library's public items",
+      "Functions in <code>lib.rs</code> can never be called from <code>main.rs</code>",
+      "<code>main.rs</code> needs a <code>mod lib;</code> line",
+      "The function needs <code>pub(crate)</code>",
+    ],
+    answer: 0,
+    why: "The package has two crates. The binary uses the library from outside, exactly as it would a crate from crates.io, so it sees only <code>pub</code> items. <code>pub(crate)</code> wouldn't help, because that means visible within the library crate only.",
+  },
+  {
+    topic: "Kinds of test",
+    text: "Which statement about Rust tests is true?",
+    options: [
+      "Unit tests go in <code>tests/</code> and integration tests go next to the code",
+      "Both kinds can reach private functions",
+      "Integration tests in <code>tests/</code> are compiled as separate crates and see only the public interface",
+      "You need to add a test framework to <code>Cargo.toml</code> before <code>cargo test</code> works",
+    ],
+    answer: 2,
+    why: "Unit tests sit in the same file as the code, inside a <code>#[cfg(test)]</code> child module, so they can see private items. Each file in <code>tests/</code> is its own crate and sees only what's <code>pub</code>. The test runner is built into Cargo.",
+  },
+  {
+    topic: "Derive",
+    text: "A test fails to compile on <code>assert_eq!(parse(\"count\"), Ok(Command::Count))</code>. What does adding <code>#[derive(Debug, PartialEq)]</code> above the enum provide?",
+    options: [
+      "It makes the enum public to the test",
+      "It generates <code>==</code> comparison and <code>{:?}</code> printing for the type",
+      "It turns the enum into a string so it can be compared",
+      "It tells the compiler to skip type checking in tests",
+    ],
+    answer: 1,
+    why: "<code>assert_eq!</code> needs to compare the two values and, if they differ, print them. Your own types support neither until you ask. <code>derive</code> has the compiler write those implementations, much like <code>@dataclass</code> writes <code>__eq__</code> and <code>__repr__</code>.",
+  },
+];
+
+const picked = new Array(QUESTIONS.length).fill(null);
+const container = document.getElementById("questions");
+
+QUESTIONS.forEach((q, i) => {
+  const section = document.createElement("section");
+  section.className = "q";
+  section.innerHTML =
+    `<h2><span class="num">${i + 1}.</span> ${q.text}</h2>` +
+    `<div class="options"></div><div class="why" hidden></div>`;
+  const options = section.querySelector(".options");
+  const why = section.querySelector(".why");
+
+  q.options.forEach((label, choice) => {
+    const button = document.createElement("button");
+    button.innerHTML = label;
+    button.addEventListener("click", () => {
+      picked[i] = choice;
+      const correct = choice === q.answer;
+      options.querySelectorAll("button").forEach((b, n) => {
+        b.disabled = true;
+        if (n === q.answer) b.classList.add("right");
+        else if (n === choice) b.classList.add("wrong");
+      });
+      why.innerHTML = `<span class="verdict">${correct ? "Correct." : "Not quite."}</span> ${q.why}`;
+      why.hidden = false;
+      if (picked.every((p) => p !== null)) showResults();
+    });
+    options.appendChild(button);
+  });
+  container.appendChild(section);
+});
+
+function resultsText() {
+  const lines = QUESTIONS.map((q, i) => {
+    const ok = picked[i] === q.answer;
+    return `${i + 1}. ${q.topic}: ${ok ? "correct" : "MISSED (chose option " + (picked[i] + 1) + ")"}`;
+  });
+  const score = QUESTIONS.filter((q, i) => picked[i] === q.answer).length;
+  return `Quiz 1 results: ${score}/${QUESTIONS.length}\n` + lines.join("\n");
+}
+
+function showResults() {
+  const missed = QUESTIONS.filter((q, i) => picked[i] !== q.answer).map((q) => q.topic);
+  const score = QUESTIONS.length - missed.length;
+  document.getElementById("score").textContent = `${score} out of ${QUESTIONS.length}`;
+  document.getElementById("summary").textContent = missed.length
+    ? "Worth another look: " + missed.join(", ") + "."
+    : "A clean sweep.";
+  const results = document.getElementById("results");
+  results.hidden = false;
+  results.scrollIntoView({ behavior: "smooth" });
+}
+
+document.getElementById("copy").addEventListener("click", async () => {
+  const copied = document.getElementById("copied");
+  try {
+    await navigator.clipboard.writeText(resultsText());
+    copied.textContent = "Copied.";
+  } catch {
+    // Some browsers block the clipboard for local files. Show the text instead.
+    const box = document.createElement("pre");
+    box.textContent = resultsText();
+    copied.textContent = "Couldn't reach the clipboard. Select and copy this:";
+    copied.after(box);
+  }
+});
+</script>
+</body>
+</html>
