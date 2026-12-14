@@ -1,7 +1,9 @@
 // BLANK 2: this file uses KvError, which lives in another module.
+use crate::KvError;
 
 /// Every command kv understands.
 // BLANK 5 (second half): same again here.
+#[derive(Debug, PartialEq)]
 pub enum Command {
     Set { key: String, value: String },
     Get { key: String },
@@ -12,7 +14,7 @@ pub enum Command {
 }
 
 // BLANK 3: store.rs needs to call this too.
-fn parse_number(text: &str) -> Result<i64, KvError> {
+pub(crate) fn parse_number(text: &str) -> Result<i64, KvError> {
     match text.parse::<i64>() {
         Ok(number) => Ok(number),
         Err(_) => Err(KvError::NotANumber(text.to_string())),

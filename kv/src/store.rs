@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::command::{parse_number, Command};
+use crate::command::{Command, parse_number};
 use crate::error::KvError;
 
 /// The data, plus the logic for running commands against it.
@@ -14,7 +14,7 @@ pub struct Store {
 
 impl Store {
     // BLANK 4: main.rs is a different crate. What can it see?
-    fn new() -> Store {
+    pub fn new() -> Store {
         Store {
             map: HashMap::new(),
             last_key: None,
@@ -22,7 +22,7 @@ impl Store {
     }
 
     /// Runs one command and returns the reply to show the user.
-    fn execute(&mut self, command: Command) -> Result<String, KvError> {
+    pub(crate) fn execute(&mut self, command: Command) -> Result<String, KvError> {
         match command {
             Command::Set { key, value } => {
                 self.last_key = Some(key.clone());
@@ -85,4 +85,15 @@ mod tests {
 
     // BLANK 6: write a test of your own, checking that `incr` on a key
     // that doesn't exist starts from zero.
+    #[test]
+    fn incr_on_missing_key_starts_from_zero() {
+        let mut store = Store::new();
+        assert_eq!(
+            store.execute(Command::Incr {
+                key: "a".to_string(),
+                amount: 1,
+            }),
+            Ok("1".to_string())
+        );
+    }
 }
