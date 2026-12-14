@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 6: Traits and generics</title>
+<link rel="stylesheet" href="../shared/lesson.css">
+</head>
+<body>
+<main>
+
+<h1>Day 6: Traits and generics</h1>
+<p class="sub">About 30 minutes. Today's Rust idea and today's architecture idea are the same idea.</p>
+
+<section>
+  <div class="head"><h2>Where we're going</h2><button class="listen">Listen</button></div>
+  <p>Until now the store has owned a <code>HashMap</code> directly. Today you put a seam between the two. The store will talk to "a backend", defined by a trait, and you'll have two of them to plug in:</p>
+<pre><code>$ cargo run -- --sorted
+kv v0.1.0
+&gt; set pear 1
+OK
+&gt; set apple 2
+OK
+&gt; set fig 3
+OK
+&gt; keys
+apple fig pear</code></pre>
+  <p>Run it without the flag and <code>keys</code> comes back in no particular order, because that backend is a hash map. The store's code is identical in both cases. Tomorrow a third backend will write to disk, and the store won't change then either.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Traits</h2><button class="listen">Listen</button></div>
+  <p>A trait is a named set of method signatures. A type implements the trait by providing those methods, and then it can be used anywhere the trait is asked for.</p>
+<pre><code>trait Shape {
+    fn area(&amp;self) -&gt; f64;
+    fn name(&amp;self) -&gt; String;
+
+    // A default method, written in terms of the required ones.
+    fn describe(&amp;self) -&gt; String {
+        format!("{} with area {:.1}", self.name(), self.area())
+    }
+}
+
+struct Square { side: f64 }
+
+impl Shape for Square {
+    fn area(&amp;self) -&gt; f64 { self.side * self.side }
+    fn name(&amp;self) -&gt; String { "square".to_string() }
+}</code></pre>
+  <p>You've already written one of these. On day 4, <code>impl fmt::Display for KvError</code> was you implementing the standard library's <code>Display</code> trait.</p>
+  <p>Python gets the same effect with duck typing: if an object has an <code>area</code> method, you can call it, and you find out at runtime if it doesn't. The nearest formal equivalents are an abstract base class or a <code>Protocol</code>. Three differences are worth knowing:</p>
+  <ul>
+    <li>Implementing is explicit. Having the right methods isn't enough. You must write <code>impl Shape for Square</code>.</li>
+    <li>It's checked at compile time. Miss a method and it doesn't build.</li>
+    <li>There's no inheritance. A struct can't extend another struct. Types share behaviour by implementing the same traits, and they can implement as many as they like.</li>
+  </ul>
+</section>
+
+<section>
+  <div class="head"><h2>Generics and trait bounds</h2><button class="listen">Listen</button></div>
+  <p>To write code that works with any shape, you add a type parameter and say what it must be able to do:</p>
+<pre><code>fn print_twice&lt;S: Shape&gt;(shape: S) {
+    println!("{}", shape.describe());
+    println!("{}", shape.describe());
+}</code></pre>
+  <p>Read <code>&lt;S: Shape&gt;</code> as "for any type S, as long as S implements Shape". The part after the colon is called a trait bound.</p>
+  <p>The bound is what gives you permission to call methods. Inside a generic function, the compiler knows nothing about <code>S</code> except what the bounds promise. With no bound, <code>S</code> could be an integer or a file handle, so calling <code>describe</code> on it is an error. This is the opposite of Python, where you can call anything on anything and hope. It's blank 2.</p>
+  <p>Structs can take type parameters too, and that's how today's store is declared:</p>
+<pre><code>struct Canvas&lt;S&gt; {
+    shape: S,
+}
+
+impl&lt;S: Shape&gt; Canvas&lt;S&gt; {
+    fn render(&amp;self) -&gt; String {
+        self.shape.describe()
+    }
+}</code></pre>
+  <div class="note">Generics cost nothing at runtime. The compiler makes a separate copy of <code>print_twice</code> for each concrete type you call it with, as if you'd written each by hand. The price is paid in compile time and program size instead.</div>
+</section>
+
+<section>
+  <div class="head"><h2>dyn: choosing at runtime</h2><button class="listen">Listen</button></div>
+  <p>Generics are resolved while compiling. Sometimes you can't know the type until the program runs, or you want a list holding several different types. For that you use a trait object, written <code>dyn</code>:</p>
+<pre><code>let shapes: Vec&lt;Box&lt;dyn Shape&gt;&gt; = vec![
+    Box::new(Square { side: 2.0 }),
+    Box::new(Circle { radius: 1.0 }),
+];</code></pre>
+  <p><code>Box&lt;dyn Shape&gt;</code> means "a pointer to something on the heap that implements Shape, and I don't know what". Each method call looks up the right function at runtime, which is how every method call in Python works. It's slightly slower and far more flexible.</p>
+  <p>You'll meet one today in <code>main</code>, whose return type is now <code>Result&lt;(), Box&lt;dyn Error&gt;&gt;</code>. That's the fancy return type the compiler suggested on day 4. It means "this can fail with some kind of error, and I won't say which", which is handy when a function can produce more than one error type. Tomorrow you'll use <code>dyn</code> for backends as well.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The architecture idea</h2><button class="listen">Listen</button></div>
+  <p>What you're building has a name: dependency inversion. Before today, the high-level code (the store, which knows what <code>incr</code> means) depended directly on a low-level detail (a hash map). Now both depend on an interface that sits between them.</p>
+<pre><code>before:   Store  ───────▶  HashMap
+
+after:    Store  ───▶  Backend  ◀───  MemoryBackend
+                       (trait)  ◀───  SortedBackend
+                                ◀───  (a file, tomorrow)</code></pre>
+  <p>The arrow from the backends points up, toward the interface, which is the "inversion". You'll also hear this called ports and adapters: the trait is the port, each implementation is an adapter. The payoff is practical. You can swap the storage without touching the logic, and you can test the logic against a simple in-memory backend while production uses a database. It's among the most common patterns in real systems, in any language.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Start the exercise</h2><button class="listen">Listen</button></div>
+  <p>Commit your day 5 work first if you haven't, because several files get replaced. Then, from the <code>rust-tutorials</code> folder:</p>
+<pre><code>cp lessons/day06/starter/src/*.rs kv/src/
+cp lessons/day06/starter/tests/session.rs kv/tests/
+cd kv
+cargo check</code></pre>
+  <p>There's one new file, <code>backend.rs</code>. Read it first: the trait is at the top, then the two backends. Then look at how <code>store.rs</code> changed. <code>Store</code> now has a type parameter, and every place that used to touch the map calls a trait method instead.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The five blanks</h2><button class="listen">Listen</button></div>
+
+  <p><span class="blank">Blank 1: an incomplete implementation.</span> The compiler says <code>MemoryBackend</code> is missing a method the trait requires. Write it. The signature is in the trait, and the comment there says what to return. Recall that a map's own <code>remove</code> gives back an <code>Option</code>, and <code>is_some()</code> turns an <code>Option</code> into a <code>bool</code>.</p>
+
+  <p><span class="blank">Blank 2: a missing bound.</span> In <code>lib.rs</code>, <code>run_line</code> is generic over <code>B</code> but says nothing about what <code>B</code> can do, so the compiler won't let it call <code>execute</code>. Read the error's note. It names the exact bound that's missing.</p>
+
+  <p><span class="blank">Blank 3: write an implementation.</span> The library compiles, and now <code>main.rs</code> complains that <code>SortedBackend</code> is not a <code>Backend</code>. It has the data and a constructor but no <code>impl</code> block for the trait. Write one in <code>backend.rs</code>. A <code>BTreeMap</code> has the same methods as a <code>HashMap</code>, so the bodies will look a lot like the ones above. That's fine. What matters is the experience of making a new type fit an existing interface. You can skip <code>len</code>: it has a default.</p>
+
+  <p><span class="blank">Blank 4: an error that isn't an Error.</span> The last compile error is in <code>main</code>. The question mark is trying to turn a <code>KvError</code> into a <code>Box&lt;dyn Error&gt;</code>, and it can't, because <code>KvError</code> doesn't implement the standard <code>Error</code> trait. Every method on that trait has a default, so the implementation is a single line with an empty body, in <code>error.rs</code>. The full path of the trait is <code>std::error::Error</code>.</p>
+
+  <p><span class="blank">Blank 5: the keys command.</span> It compiles. Run <code>cargo run -- --sorted</code>, set a few keys, and type <code>keys</code>. It hits a <code>todo!()</code> in <code>store.rs</code>. Replace it: reply with the keys separated by single spaces, or <code>(empty)</code> when there are none. A list of strings has a <code>join</code> method that takes the separator, the reverse of how Python spells it.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Check your work</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder:</p>
+<pre><code>./lessons/day06/check.sh</code></pre>
+  <p>The answer is in <code>lessons/day06/solution</code>.</p>
+  <p>Two things to look at afterwards. At the bottom of <code>backend.rs</code> there's a test helper called <code>check_contract</code>, which is one generic function that tests both backends. Any backend you write in future gets tested by adding two lines. And try running <code>cargo run -- --bogus</code>, then <code>echo $?</code> to see the exit code. Because <code>main</code> returned an <code>Err</code>, the program reported failure to the shell without you writing any code for that.</p>
+</section>
+
+<section>
+  <div class="head"><h2>What to take away</h2><button class="listen">Listen</button></div>
+  <ul>
+    <li>A trait is an interface. Types opt in with an explicit <code>impl</code>, and the compiler checks it's complete.</li>
+    <li>There's no inheritance. Shared behaviour comes from traits and from default methods on them.</li>
+    <li>A generic type parameter can only do what its bounds allow.</li>
+    <li>Generics are decided at compile time and cost nothing at runtime. <code>dyn</code> is decided at runtime and lets you mix types.</li>
+    <li>Put a trait between your logic and your storage, and you can change either without touching the other.</li>
+  </ul>
+  <p>Tomorrow that seam earns its keep. You'll write a backend that saves to a file, so data survives a restart, and you'll learn why databases write to a log before they do anything else.</p>
+</section>
+
+</main>
+<script src="../shared/lesson.js"></script>
+</body>
+</html>
