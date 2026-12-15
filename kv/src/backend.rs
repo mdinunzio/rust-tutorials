@@ -41,6 +41,9 @@ impl Backend for MemoryBackend {
     }
 
     // BLANK 1: the trait lists a method that this impl doesn't provide.
+    fn remove(&mut self, key: &str) -> bool {
+        self.map.remove(key).is_some()
+    }
 
     fn keys(&self) -> Vec<String> {
         self.map.keys().cloned().collect()
