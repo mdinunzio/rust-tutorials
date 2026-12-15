@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 7: Persistence</title>
+<link rel="stylesheet" href="../shared/lesson.css">
+</head>
+<body>
+<main>
+
+<h1>Day 7: Persistence</h1>
+<p class="sub">About 30 minutes. Today has the plan's first real systems idea: the append-only log.</p>
+
+<section>
+  <div class="head"><h2>Where we're going</h2><button class="listen">Listen</button></div>
+  <p>Everything <code>kv</code> knows disappears when you quit. Today you add a third backend that writes to a file, so this works:</p>
+<pre><code>$ cargo run -- --file data.log
+&gt; set name matt
+OK
+&gt; incr visits 1
+1
+&gt; ^D
+
+$ cargo run -- --file data.log
+&gt; get name
+matt
+&gt; incr visits 1
+2</code></pre>
+  <p>Yesterday's seam pays off here. The store doesn't change in any way that matters. You plug in a new backend.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The append-only log</h2><button class="listen">Listen</button></div>
+  <p>The obvious way to save a map is to write the whole thing to a file after every change. That has two problems. It gets slower as the data grows, because one small change rewrites everything. And if the program dies halfway through the write, you're left with half a file and no data.</p>
+  <p>The fix is to never rewrite anything. You keep a log, and every change adds one line to the end of it:</p>
+<pre><code>{"op":"set","key":"name","value":"matt"}
+{"op":"set","key":"visits","value":"1"}
+{"op":"set","key":"visits","value":"2"}
+{"op":"remove","key":"name"}</code></pre>
+  <p>The log is a history of what happened, not a picture of the current state. To get the current state, you start with an empty map and replay the log from the top. Reads never touch the file at all: they come from the map in memory.</p>
+  <p>Adding to the end of a file is about the fastest thing a disk can do, and a crash can only ever damage the last line. This one idea is underneath a lot of software you've used. Postgres calls it the write-ahead log. Redis calls it the append-only file. Kafka is little else. Git's history works the same way.</p>
+  <p>Two details matter in practice:</p>
+  <ul>
+    <li>Order. The backend writes to the log first and updates memory second. If the write fails, memory is untouched and the user sees an error, so the two can never disagree in the dangerous direction.</li>
+    <li>Durability. When a program writes to a file, the operating system usually holds the data in memory for a while before it reaches the disk. A power cut in that window loses it. Asking the system to flush right now is called an fsync, and in Rust it's <code>sync_all()</code>. It's slow, which is why real databases let you choose how often to do it.</li>
+  </ul>
+  <p>The cost of a log is that it grows forever, even if you set the same key a million times. Real systems fix that with compaction: every so often they write out a fresh log containing only the current values. We won't build that, but you now know what the word means.</p>
+</section>
+
+<section>
+  <div class="head"><h2>serde</h2><button class="listen">Listen</button></div>
+  <p>Each log line is JSON. Rust's standard library has no JSON support, and the crate everyone uses is called serde, short for serialize and deserialize. It's among the most downloaded crates there are, and you'll meet it in nearly every Rust project.</p>
+<pre><code>use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct Reading {
+    sensor: String,
+    celsius: f64,
+}
+
+let text = serde_json::to_string(&amp;reading)?;          // struct to JSON
+let back: Reading = serde_json::from_str(&amp;text)?;     // JSON to struct</code></pre>
+  <p>The derive line makes the compiler write the conversion code for your type, the same way <code>derive(Debug)</code> writes the printing code. There's no reflection at runtime as there would be in Python. It's all generated while compiling, and a JSON document that doesn't match the type is an <code>Err</code>, not a surprise later.</p>
+  <div class="note">serde is split in two. The <code>serde</code> crate defines the traits, and separate crates such as <code>serde_json</code> handle each format. The derive macros are an optional part of <code>serde</code> that you have to switch on. Optional parts of a crate are called features, and you enable one when adding the dependency. You'll need that for blank 1.</div>
+</section>
+
+<section>
+  <div class="head"><h2>Closures and iterators</h2><button class="listen">Listen</button></div>
+  <p>A closure is an anonymous function, Rust's lambda. The parameters go between vertical bars:</p>
+<pre><code>let double = |n| n * 2;
+let limit = 10;
+let is_small = |n: &amp;i32| *n &lt; limit;    // uses `limit` from outside</code></pre>
+  <p>Unlike a Python lambda, a closure can contain several statements in braces. And like one, it can use variables from the surrounding code, which is where the name comes from: it closes over them.</p>
+  <p>Closures are mostly used with iterators. You've called <code>collect</code> since day 1. The full pattern is a chain: get an iterator, transform it with adapters, then collect the result.</p>
+<pre><code>let words = vec!["apple", "fig", "banana", "kiwi"];
+
+let long_ones: Vec&lt;&amp;str&gt; = words
+    .into_iter()
+    .filter(|word| word.len() &gt; 4)
+    .collect();                         // ["apple", "banana"]</code></pre>
+  <p>This is a list comprehension with an <code>if</code>, written left to right. Other adapters you'll see are <code>map</code>, <code>skip</code>, <code>take</code> and <code>enumerate</code>. Like Python generators, they're lazy: nothing runs until something at the end, such as <code>collect</code>, asks for the values. The compiler turns the whole chain into a plain loop, so it costs nothing extra.</p>
+</section>
+
+<section>
+  <div class="head"><h2>How the question mark converts errors</h2><button class="listen">Listen</button></div>
+  <p>The file backend calls file operations, which fail with an <code>io::Error</code>, inside functions that return a <code>KvError</code>. On day 4 the question mark passed errors up unchanged. It can do one more thing: convert them on the way.</p>
+  <p>When the error types differ, <code>?</code> looks for an implementation of the <code>From</code> trait that says how to turn one into the other. Here's the shape, using other types:</p>
+<pre><code>impl From&lt;ParseIntError&gt; for ConfigError {
+    fn from(error: ParseIntError) -&gt; ConfigError {
+        ConfigError::BadNumber(error.to_string())
+    }
+}</code></pre>
+  <p>Write that once, and every <code>?</code> on a number-parsing result inside a function returning <code>ConfigError</code> works. This is also how <code>Box&lt;dyn Error&gt;</code> accepted two error types in <code>main</code> yesterday.</p>
+  <p>For a one-off conversion there's a lighter tool, <code>map_err</code>, which takes a closure. The file backend uses it for JSON errors, and you'll see it in the code.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Start the exercise</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder:</p>
+<pre><code>cp lessons/day07/starter/src/*.rs kv/src/
+cp lessons/day07/starter/tests/*.rs kv/tests/
+cd kv
+cargo check</code></pre>
+  <p>The new file is <code>file_backend.rs</code>. Read it top to bottom before you start. It's about a hundred lines and it's the whole design: a log entry type, an <code>open</code> function that replays, an <code>append</code> function that writes, and the trait implementation. Also look at <code>backend.rs</code>, where <code>set</code> and <code>remove</code> now return a <code>Result</code>, because a backend that touches a disk can fail.</p>
+  <p>You'll see some warnings about unused variables along the way. They belong to the blanks and disappear as you fill them.</p>
+</section>
+
+<section>
+  <div class="head"><h2>The five blanks</h2><button class="listen">Listen</button></div>
+
+  <p><span class="blank">Blank 1: two missing crates.</span> The code uses <code>serde</code> and <code>serde_json</code>, and neither is in <code>Cargo.toml</code>. Add both. For <code>serde</code> you also need its <code>derive</code> feature: the command is <code>cargo add serde --features derive</code>. If you're curious, add it without the feature first and read the error. Then open <code>Cargo.toml</code> and see how a feature is written there.</p>
+
+  <p><span class="blank">Blank 2: teach the question mark a conversion.</span> Now the compiler says <code>?</code> couldn't convert an <code>io::Error</code> to a <code>KvError</code>, and it names the trait that's missing. Write that implementation in <code>error.rs</code>. Turn the error into the <code>Storage</code> variant, which holds a <code>String</code>.</p>
+
+  <p><span class="blank">Blank 3: three types in one variable.</span> The library compiles, and <code>main</code> doesn't: the arms of a <code>match</code> produce three different backend types, and a variable can only have one type. This is the situation <code>dyn</code> exists for. Wrap each arm's value in <code>Box::new(...)</code>, and give the variable an explicit type of <code>Box&lt;dyn Backend&gt;</code> so the compiler knows what the boxes have in common. You need both halves. With that, the backend really is chosen while the program runs.</p>
+
+  <p><span class="blank">Blank 4: replay.</span> It compiles. Run <code>cargo run -- --file data.log</code>, set a couple of keys, and quit with Control-D. Look at the file with <code>cat data.log</code>. Then start it again the same way. It panics, because <code>open</code> reads each line back into a <code>LogEntry</code> and then hits a <code>todo!()</code>. Replace it with a <code>match</code> that applies the entry to the map: insert for a set, remove for a remove. One wrinkle: <code>insert</code> returns the old value, and match arms must all have the same type, so put each call in braces with a semicolon after it.</p>
+
+  <p><span class="blank">Blank 5: an iterator chain.</span> There's a new command, <code>find</code>, which lists the keys that start with a prefix. Try <code>find a</code> and it hits the other <code>todo!()</code>, in <code>store.rs</code>. Replace it with a chain like the one in the closures section: take the backend's keys, keep the ones that start with the prefix, collect. Strings have a <code>starts_with</code> method.</p>
+</section>
+
+<section>
+  <div class="head"><h2>Check your work</h2><button class="listen">Listen</button></div>
+  <p>From the <code>rust-tutorials</code> folder:</p>
+<pre><code>./lessons/day07/check.sh</code></pre>
+  <p>The answer is in <code>lessons/day07/solution</code>.</p>
+  <p>Two experiments if you have time. Open <code>data.log</code> in your editor, change a value by hand, and restart: the store believes whatever the log says. Then delete half of the last line, as if the program had crashed in the middle of a write, and restart. You get a clean error, not a panic. A real database would go one step further and ignore a damaged final line, since that write never finished.</p>
+</section>
+
+<section>
+  <div class="head"><h2>What to take away</h2><button class="listen">Listen</button></div>
+  <ul>
+    <li>Save changes, not state. Append each change to a log and rebuild by replaying it.</li>
+    <li>Write to the log before updating memory, and decide how much speed to trade for durability.</li>
+    <li>serde with a derive turns your types to and from JSON, checked at compile time.</li>
+    <li>Closures are written with vertical bars. Iterator chains are lazy and compile down to plain loops.</li>
+    <li>Implementing <code>From</code> lets <code>?</code> convert one error type into another.</li>
+    <li><code>Box&lt;dyn Trait&gt;</code> is how one variable holds a type chosen at runtime.</li>
+  </ul>
+  <p>Tomorrow <code>kv</code> goes on the network. You'll put the store behind a TCP socket, serve several clients at once with threads, and find out what the compiler has to say about sharing data between them.</p>
+</section>
+
+</main>
+<script src="../shared/lesson.js"></script>
+</body>
+</html>
