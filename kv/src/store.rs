@@ -1,5 +1,5 @@
 use crate::backend::Backend;
-use crate::command::{parse_number, Command};
+use crate::command::{Command, parse_number};
 use crate::error::KvError;
 
 /// Runs commands against some backend.
@@ -52,7 +52,11 @@ impl<B: Backend> Store<B> {
             Command::Count => Ok(self.backend.len().to_string()),
             // BLANK 5: reply with all the keys separated by single spaces,
             // or (empty) if there are none.
-            Command::Keys => todo!(),
+            Command::Keys => Ok(if self.backend.len() == 0 {
+                "(empty)".to_string()
+            } else {
+                self.backend.keys().join(" ")
+            }),
             Command::Last => match &self.last_key {
                 Some(key) => Ok(key.clone()),
                 None => Ok("(nil)".to_string()),

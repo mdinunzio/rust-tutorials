@@ -71,6 +71,28 @@ impl SortedBackend {
 
 // BLANK 3: SortedBackend has data and a constructor, but it isn't a
 // Backend yet. Write the whole `impl Backend for SortedBackend` block.
+impl Backend for SortedBackend {
+    fn get(&self, key: &str) -> Option<String> {
+        self.map.get(key).cloned()
+    }
+
+    fn set(&mut self, key: String, value: String) {
+        self.map.insert(key, value);
+    }
+
+    fn remove(&mut self, key: &str) -> bool {
+        self.map.remove(key).is_some()
+    }
+
+    fn keys(&self) -> Vec<String> {
+        self.map.keys().cloned().collect()
+    }
+
+    // Overrides the default, which would build a whole list just to count it.
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 /// Everything that can go wrong in kv.
@@ -20,3 +21,5 @@ impl fmt::Display for KvError {
         }
     }
 }
+
+impl Error for KvError {}
